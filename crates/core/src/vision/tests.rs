@@ -675,6 +675,22 @@ fn depth_blur_radius_in_dead_zone_range_is_identity_by_design() {
     // [0.5, 1.0) に入る条件 (delta=0.5, ratio=0.025, min_dim=64 → 0.8px)。
     // 旧実装では「ぼけ有効」なのにバイト一致する dead zone だったが、
     // 閾値引き上げ後はぼけなしとして扱われるため一致が正しい挙動になる。
+    //
+    // 検出力の所在 (PR #197 レビュー nit N3): バイト一致そのものは旧実装
+    // （閾値 0.5 + 縮退カーネル）でも成立し検出力を持たない。そこで本テストは
+    // ビン半径 0.8px が現行ゲート `MIN_BLUR_RADIUS_PX` (1.0) 未満＝「無効」側
+    // に倒れることを併せて固定する。閾値が旧値 0.5 に戻れば
+    // `bin_radius < MIN_BLUR_RADIUS_PX` が偽になり本テストは FAIL する。
+    let bin_radius = 0.5_f32 * 0.025 * 64.0;
+    assert!(
+        (0.5..1.0).contains(&bin_radius),
+        "前提: ビン半径は旧 dead zone [0.5, 1.0) に入るはず (bin_radius={bin_radius})"
+    );
+    assert!(
+        bin_radius < MIN_BLUR_RADIUS_PX,
+        "半径 [0.5, 1.0) はゲートで無効側に倒れなければならない \
+         (bin_radius={bin_radius}, MIN_BLUR_RADIUS_PX={MIN_BLUR_RADIUS_PX})"
+    );
     let input = center_white_dot(64);
     let depth = solid_rgba(64, 64, [0, 0, 0, 255]);
     let original = raw_rgba_vec(&input);
@@ -710,6 +726,109 @@ fn astigmatism_short_axis_stays_one_row_after_threshold_raise() {
         0,
         "must not spread along short axis"
     );
+}
+
+// ---------------------------------------------------------------
+// #178 / PR #197 レビュー must M1: 斜め軸 directional blur の dead zone
+//
+// 長軸のみのゲート (a >= 1.0) では、斜め軸だと格子点条件
+// u²/a² + v²/b² ≤ 1 (b=0.5) を満たす原点以外の点が無く、長軸が
+// 角度依存の最小値 (45° で約 1.42、30°/60° で約 2.01) 未満では
+// カーネルが縮退して identity になっていた。方式 (a)（縮退時に
+// 最寄り格子点を強制包含）で角度によらず実効になることを固定する。
+// ---------------------------------------------------------------
+
+#[test]
+fn astigmatism_diagonal_small_radius_is_not_identity() {
+    // レビュアー実測ケース: 120x120, strength=1.0, axis_deg=135
+    // → 長軸 a = 0.011 * 120 = 1.32px、ボケ方向 225° (対角)。
+    // 格子点条件だけでは原点のみに縮退し identity だった。
+    let input = center_white_dot(120);
+    let original = raw_rgba_vec(&input);
+    let a_radius = 0.011_f32 * 120.0;
+    assert!(
+        a_radius >= MIN_BLUR_RADIUS_PX,
+        "前提: 長軸はぼけ有効ゲート以上 (a={a_radius})"
+    );
+    let out = astigmatism(input, 1.0, 135.0).unwrap();
+    assert_ne!(
+        raw_rgba_vec(&out),
+        original,
+        "astigmatism axis=135°, a={a_radius}px は斜めでも identity になってはならない"
+    );
+}
+
+#[test]
+fn nystagmus_diagonal_small_radius_is_not_identity() {
+    // レビュアー実測ケース: 64x64, strength=1.0, amplitude=0.02,
+    // direction_deg=30 → 半径 = 0.02 * 64 = 1.28px。
+    // 格子点条件だけでは原点のみに縮退し identity だった
+    // (同条件 direction=0° では正常にぼける)。
+    let input = center_white_dot(64);
+    let original = raw_rgba_vec(&input);
+    let radius = 0.02_f32 * 64.0;
+    assert!(
+        radius >= MIN_BLUR_RADIUS_PX,
+        "前提: 半径はぼけ有効ゲート以上 (radius={radius})"
+    );
+    let out = nystagmus(input, 1.0, 0.02, 30.0).unwrap();
+    assert_ne!(
+        raw_rgba_vec(&out),
+        original,
+        "nystagmus direction=30°, radius={radius}px は斜めでも identity になってはならない"
+    );
+}
+
+#[test]
+fn directional_blur_effective_gate_never_yields_identity_for_any_angle() {
+    // 角度スイープ: astigmatism は長軸 a が 1.0 付近になるよう
+    // min_dim と strength を選ぶ。a = strength * 0.011 * min_dim。
+    // min_dim=120, strength=1.0 → a=1.32 (全角度でゲート以上)。
+    // シャープ軸を振るとボケ方向も全方向を走査できる (180° 周期)。
+    for sharp_axis in [0.0_f32, 30.0, 45.0, 60.0, 90.0, 135.0] {
+        let input = center_white_dot(120);
+        let original = raw_rgba_vec(&input);
+        let out = astigmatism(input, 1.0, sharp_axis).unwrap();
+        assert_ne!(
+            raw_rgba_vec(&out),
+            original,
+            "astigmatism sharp_axis={sharp_axis}° (a=1.32px, 有効判定) は identity 不可"
+        );
+    }
+    // nystagmus は方向を直接指定できる。半径 1.28px (64px, amplitude=0.02)。
+    for direction in [0.0_f32, 30.0, 45.0, 60.0, 90.0, 135.0] {
+        let input = center_white_dot(64);
+        let original = raw_rgba_vec(&input);
+        let out = nystagmus(input, 1.0, 0.02, direction).unwrap();
+        assert_ne!(
+            raw_rgba_vec(&out),
+            original,
+            "nystagmus direction={direction}° (radius=1.28px, 有効判定) は identity 不可"
+        );
+    }
+    // ellipse_blur を直接叩く経路でも、a が [1.0, 2.01) の斜め軸で
+    // 縮退しないことを確認する (ゲートを通過する全 directional 呼び出しの基盤)。
+    for axis_deg in [0.0_f32, 30.0, 45.0, 60.0, 90.0, 135.0] {
+        for a in [1.0_f32, 1.1, 1.32, 1.5, 1.9, 2.0] {
+            let input = center_white_dot(32);
+            let rgba = input.to_rgba8();
+            let (linear, alpha) = rgba_to_linear_planes(&rgba);
+            let blurred = ellipse_blur(
+                &linear,
+                32,
+                32,
+                a,
+                DIRECTIONAL_SHORT_AXIS_RADIUS_PX,
+                axis_deg.to_radians(),
+            );
+            let out = linear_planes_to_rgba(&blurred, &alpha, 32, 32);
+            assert_ne!(
+                out.into_raw(),
+                raw_rgba_vec(&input),
+                "ellipse_blur a={a}, axis={axis_deg}° (有効判定) は identity 不可"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2249,7 +2368,8 @@ fn depth_aware_blur_per_pixel_bin_assignment() {
 //
 // size/ratio は旧実装（bin_center=(bin+0.5)/8）の誤差が確実に可視化される値を選ぶ。
 // size=32, ratio=0.1 だと旧誤差半径が 0.0625*0.1*32=0.2px となり
-// MIN_BLUR_RADIUS_PX(0.5px) 未満に隠れて旧実装でも pass してしまう（PR #177
+// 旧閾値 MIN_BLUR_RADIUS_PX（当時 0.5px、現行は 1.0px）未満に隠れて
+// 旧実装でも pass してしまう（PR #177
 // レビュー指摘、main へのグラフトで実証済み）。size=64, ratio=0.5 なら
 // 旧誤差半径 = 0.0625*0.5*64 = 2.0px となり、MIN_BLUR_RADIUS_PX はもちろん
 // build_ellipse_spans の縮退カーネル閾値（半径 <1.0px で退化）も超えるため、

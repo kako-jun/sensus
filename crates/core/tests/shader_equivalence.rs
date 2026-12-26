@@ -184,6 +184,10 @@ fn sim_disk_blur(img: &RgbaImage, radius_px: f32) -> RgbaImage {
 /// 端は clamp-to-edge（CPU edge replication と一致）。`axis_deg` はぼかし方向
 /// （シェーダ uAxisDeg / uDirectionDeg に渡す値）。
 ///
+/// #178 方式 (a): カーネルが原点のみに縮退する場合（radius_px ≥ 1.0）は、
+/// 二次形式が最小の 8 近傍格子点とその対蹠点を必ず含める。CPU
+/// `nearest_lattice_point` / .frag と同じ走査順・式・比較で選択する。
+///
 /// `RMAX`/`B_RADIUS` は astigmatism.frag・nystagmus.frag の同名定数と一致させる。
 fn sim_astigmatism(img: &RgbaImage, radius_px: f32, axis_deg: f32) -> RgbaImage {
     const RMAX: i32 = 15;
@@ -217,24 +221,56 @@ fn sim_astigmatism(img: &RgbaImage, radius_px: f32, axis_deg: f32) -> RgbaImage 
     let a_max = radius_px.max(B_RADIUS);
     let r_max = (a_max.ceil() as i32).min(RMAX);
 
+    // カーネル点列を CPU build_ellipse_spans と同じ順 (dy→dx 昇順) で構築する。
+    let mut kernel: Vec<(i32, i32)> = Vec::new();
+    for dy in -r_max..=r_max {
+        for dx in -r_max..=r_max {
+            let fdx = dx as f32;
+            let fdy = dy as f32;
+            let u = fdx * cos_t + fdy * sin_t;
+            let v = -fdx * sin_t + fdy * cos_t;
+            if (u * u) / a2 + (v * v) / b2 <= 1.0 {
+                kernel.push((dx, dy));
+            }
+        }
+    }
+    // #178 方式 (a): 縮退時は最寄り格子点 ±対蹠点を強制包含する
+    // (radius_px < 1.0 は冒頭で return 済みのため、ここでは長辺 ≥ 1.0 が前提)。
+    if kernel.len() == 1 {
+        let mut best = (1_i32, 0_i32);
+        let mut best_q = f32::INFINITY;
+        for dy in -1_i32..=1 {
+            for dx in -1_i32..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let u = dx as f32 * cos_t + dy as f32 * sin_t;
+                let v = -(dx as f32) * sin_t + dy as f32 * cos_t;
+                let q = (u * u) / a2 + (v * v) / b2;
+                if q < best_q {
+                    best_q = q;
+                    best = (dx, dy);
+                }
+            }
+        }
+        for p in [best, (-best.0, -best.1)] {
+            if !kernel.contains(&p) {
+                kernel.push(p);
+            }
+        }
+        kernel.sort_by_key(|&(dx, dy)| (dy, dx));
+    }
+
     for y in 0..h {
         for x in 0..w {
             let mut acc = [0f32; 3];
             let mut n = 0f32;
-            for dy in -r_max..=r_max {
-                for dx in -r_max..=r_max {
-                    let fdx = dx as f32;
-                    let fdy = dy as f32;
-                    let u = fdx * cos_t + fdy * sin_t;
-                    let v = -fdx * sin_t + fdy * cos_t;
-                    if (u * u) / a2 + (v * v) / b2 <= 1.0 {
-                        let s = sample(img, x as i32 + dx, y as i32 + dy);
-                        acc[0] += s[0];
-                        acc[1] += s[1];
-                        acc[2] += s[2];
-                        n += 1.0;
-                    }
-                }
+            for &(dx, dy) in &kernel {
+                let s = sample(img, x as i32 + dx, y as i32 + dy);
+                acc[0] += s[0];
+                acc[1] += s[1];
+                acc[2] += s[2];
+                n += 1.0;
             }
             let inv = 1.0 / n.max(1.0);
             let blurred = [acc[0] * inv, acc[1] * inv, acc[2] * inv];
@@ -841,6 +877,64 @@ fn shader_equiv_astigmatism_real_blur_sharp_edge_axes() {
             "astigmatism sharp_axis={sharp_axis}° が鋭エッジを変えていない（blur 未適用）"
         );
     }
+}
+
+/// #178 / PR #197 must M1: 斜め軸・小半径で縮退していたケースでも
+/// CPU ↔ sim (GLSL ミラー) が一致し、どちらも identity にならないこと。
+/// レビュアー実測ケース (astigmatism 120px axis=135° a=1.32px /
+/// nystagmus 64px amplitude=0.02 direction=30° radius=1.28px) を使う。
+#[test]
+fn shader_equiv_directional_diagonal_small_radius_not_identity_and_matches() {
+    use sensus_core::shaders::nystagmus_uniforms;
+    // astigmatism: 120x120 鋭エッジ、sharp_axis=135°
+    let img = color_chart_wh(120, 120);
+    let uni = astigmatism_uniforms(1.0, 120, 135.0);
+    assert!(
+        (uni.radius_px - 1.32).abs() < 0.01,
+        "前提: a=1.32px (got {})",
+        uni.radius_px
+    );
+    let cpu = astigmatism(img.clone(), 1.0, 135.0).unwrap().to_rgba8();
+    let gpu = sim_astigmatism(&img.to_rgba8(), uni.radius_px, uni.axis_deg);
+    assert!(
+        max_abs_rgb_diff(&cpu, &img.to_rgba8()) >= 2,
+        "astigmatism axis=135° a=1.32px: CPU が identity (M1 dead zone)"
+    );
+    assert!(
+        max_abs_rgb_diff(&gpu, &img.to_rgba8()) >= 2,
+        "astigmatism axis=135° a=1.32px: GLSL sim が identity (M1 dead zone)"
+    );
+    assert!(
+        psnr(&cpu, &gpu) >= 45.0,
+        "astigmatism axis=135° a=1.32px: CPU↔GLSL sim 不一致 PSNR {:.1} dB",
+        psnr(&cpu, &gpu)
+    );
+
+    // nystagmus: 64x64 鋭エッジ、direction=30°
+    let img64 = color_chart_wh(64, 64);
+    let u = nystagmus_uniforms(1.0, 0.02, 30.0, 64);
+    assert!(
+        (u.radius_px - 1.28).abs() < 0.01,
+        "前提: radius=1.28px (got {})",
+        u.radius_px
+    );
+    let cpu_n = nystagmus(img64.clone(), 1.0, 0.02, 30.0)
+        .unwrap()
+        .to_rgba8();
+    let gpu_n = sim_astigmatism(&img64.to_rgba8(), u.radius_px, u.direction_deg);
+    assert!(
+        max_abs_rgb_diff(&cpu_n, &img64.to_rgba8()) >= 2,
+        "nystagmus direction=30° radius=1.28px: CPU が identity (M1 dead zone)"
+    );
+    assert!(
+        max_abs_rgb_diff(&gpu_n, &img64.to_rgba8()) >= 2,
+        "nystagmus direction=30° radius=1.28px: GLSL sim が identity (M1 dead zone)"
+    );
+    assert!(
+        psnr(&cpu_n, &gpu_n) >= 45.0,
+        "nystagmus direction=30° radius=1.28px: CPU↔GLSL sim 不一致 PSNR {:.1} dB",
+        psnr(&cpu_n, &gpu_n)
+    );
 }
 
 /// astigmatism の軸（sharp_axis）が CPU↔GLSL で同じ向きにブラーをかける根拠:

@@ -49,14 +49,31 @@ pub(crate) fn pack_u8(c: f32) -> u8 {
 /// 縮退カーネル（実質 no-op）になるため、閾値はカーネルが実効になる
 /// 最小半径 1.0px に一致させる（#178）。これにより「ぼけ有効」と判定
 /// される範囲（`radius >= MIN_BLUR_RADIUS_PX`）に dead zone はない。
+///
+/// directional（楕円）カーネルについては等方と事情が異なる: 短軸
+/// `b = 0.5` の楕円では、長軸 `a >= 1.0` でも軸が斜めだと格子点条件
+/// `u²/a² + v²/b² ≤ 1` を満たす原点以外の点が存在しない場合がある
+/// （必要最小 `a` は角度依存で、45° で約 1.42、30°/60° で約 2.01）。
+/// そのため `build_ellipse_spans` は、縮退カーネルかつ長辺
+/// `max(a, b) >= MIN_BLUR_RADIUS_PX` のとき、楕円の二次形式
+/// `u²/a² + v²/b²` が最小になる 8 近傍格子点とその対蹠点を必ず
+/// 含める（方式 (a): 最寄り格子点の強制包含）。これにより「ぼけ有効」
+/// （長辺が閾値以上）と判定される範囲では、角度によらずカーネルが
+/// 必ず原点以外の点を持ち実効になる。等方経路（`a == b`）では
+/// 半径 `>= 1.0` で十字点が常に入り縮退しないため、この強制包含は
+/// 発動せず等方の挙動は変わらない。GLSL（astigmatism.frag /
+/// nystagmus.frag）と shader_equivalence の sim ミラーも同一規則で
+/// 実装し、CPU と一致させる。
 pub(crate) const MIN_BLUR_RADIUS_PX: f32 = 1.0;
 
 /// 1D directional blur の短軸半径 (px)。
 ///
 /// 乱視・眼振・前庭神経炎の 1D カーネルで使う短軸で、閾値ではない。
 /// 長軸が `MIN_BLUR_RADIUS_PX` 以上なら短軸が 1.0px 未満でもカーネルは
-/// 長軸方向に実効になる。0.5px に置くことで短軸方向の格子点を持たず、
-/// カーネルは 1 行（列）の directional box filter に縮退する。
+/// 長軸方向に実効になる（斜め軸で格子点条件だけでは縮退する場合は
+/// `build_ellipse_spans` の強制包含が実効性を保証する）。0.5px に置く
+/// ことで通常は短軸方向の格子点を持たず、カーネルは 1 行（列）の
+/// directional box filter に縮退する。
 pub(crate) const DIRECTIONAL_SHORT_AXIS_RADIUS_PX: f32 = 0.5;
 
 /// strength を 0.0..=1.0 に正規化する。NaN は 0 (identity) として扱う。
@@ -129,6 +146,37 @@ pub(crate) struct EllipseSpans {
     count: usize,
 }
 
+/// 縮退カーネル時に強制包含する最寄り格子点を求める（#178 方式 (a)）。
+///
+/// 原点を除く 8 近傍 `(dx, dy) ∈ {-1, 0, 1}² \ {(0, 0)}` のうち、楕円の
+/// 二次形式 `u²/a² + v²/b²` が最小の点を返す。同点の場合は走査順
+/// （dy 昇順 → dx 昇順）で先に現れた点を残す（厳密に `<` のときだけ更新）。
+/// GLSL（astigmatism.frag / nystagmus.frag）と shader_equivalence の
+/// sim ミラーも同じ走査順・同じ式・同じ比較で実装し、選択が一致する
+/// ようにする。8 近傍に限定する理由: 縮退が起こるのは長辺が小さく
+/// （≲2px）短軸方向の寄与で近傍点すら楕円外になる場合であり、
+/// 実効化に必要なのは最も楕円に近い 1 点（と対蹠点）で十分なため。
+/// 遠方の格子点まで探すと、半径を大きく超える tap を含めてしまう。
+fn nearest_lattice_point(a2: f32, b2: f32, cos_t: f32, sin_t: f32) -> (i32, i32) {
+    let mut best = (1_i32, 0_i32);
+    let mut best_q = f32::INFINITY;
+    for dy in -1_i32..=1 {
+        for dx in -1_i32..=1 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let u = dx as f32 * cos_t + dy as f32 * sin_t;
+            let v = -(dx as f32) * sin_t + dy as f32 * cos_t;
+            let q = (u * u) / a2 + (v * v) / b2;
+            if q < best_q {
+                best_q = q;
+                best = (dx, dy);
+            }
+        }
+    }
+    best
+}
+
 pub(crate) fn build_ellipse_spans(a: f32, b: f32, axis_rad: f32) -> EllipseSpans {
     let r_max = a.max(b).ceil() as i32;
     let cos_t = axis_rad.cos();
@@ -136,32 +184,56 @@ pub(crate) fn build_ellipse_spans(a: f32, b: f32, axis_rad: f32) -> EllipseSpans
     let a2 = (a * a).max(1e-6);
     let b2 = (b * b).max(1e-6);
 
-    let mut rows: Vec<(i32, i32)> = Vec::with_capacity((2 * r_max + 1) as usize);
-    let mut dy_min = i32::MAX;
+    // dy → (x_min, x_max) を BTreeMap で保持する（強制包含で行を
+    // 挿入・拡張する必要があるため。反復順は dy 昇順で従来と一致）。
+    let mut row_map: std::collections::BTreeMap<i32, (i32, i32)> =
+        std::collections::BTreeMap::new();
     let mut count: usize = 0;
 
     for dy in -r_max..=r_max {
-        let mut x_lo: Option<i32> = None;
-        let mut x_hi: i32 = i32::MIN;
         for dx in -r_max..=r_max {
             let u = dx as f32 * cos_t + dy as f32 * sin_t;
             let v = -(dx as f32) * sin_t + dy as f32 * cos_t;
             if (u * u) / a2 + (v * v) / b2 <= 1.0 {
-                if x_lo.is_none() {
-                    x_lo = Some(dx);
-                }
-                x_hi = dx;
+                let entry = row_map.entry(dy).or_insert((dx, dx));
+                entry.0 = entry.0.min(dx);
+                entry.1 = entry.1.max(dx);
             }
-        }
-        if let Some(lo) = x_lo {
-            if dy < dy_min {
-                dy_min = dy;
-            }
-            rows.push((lo, x_hi));
-            count += (x_hi - lo + 1) as usize;
         }
     }
-    debug_assert!(!rows.is_empty(), "ellipse must contain at least origin");
+    count = row_map
+        .values()
+        .map(|&(lo, hi)| (hi - lo + 1) as usize)
+        .sum();
+
+    // #178 方式 (a): 縮退カーネル（原点のみ）でも長辺が「ぼけ有効」
+    // 閾値以上なら、最寄り格子点とその対蹠点を必ず含める。斜め軸の
+    // directional blur で長軸のみのゲートを通りながら格子点条件では
+    // 原点しか残らない dead zone を、角度によらず解消するための保証。
+    // 等方（a == b >= 1.0）では十字点が入るため count > 1 で発動しない。
+    if count == 1 && a.max(b) >= MIN_BLUR_RADIUS_PX {
+        let (px, py) = nearest_lattice_point(a2, b2, cos_t, sin_t);
+        for (qx, qy) in [(px, py), (-px, -py)] {
+            let entry = row_map.entry(qy).or_insert((qx, qx));
+            entry.0 = entry.0.min(qx);
+            entry.1 = entry.1.max(qx);
+        }
+        count = row_map
+            .values()
+            .map(|&(lo, hi)| (hi - lo + 1) as usize)
+            .sum();
+    }
+
+    debug_assert!(!row_map.is_empty(), "ellipse must contain at least origin");
+    let dy_min = *row_map.keys().next().unwrap();
+    // EllipseSpans は rows[i] が dy = dy_min + i に対応する前提（凸な楕円＋
+    // 強制包含の ±近傍点では行に欠けが生じない）。
+    debug_assert_eq!(
+        row_map.keys().last().copied().unwrap() - dy_min + 1,
+        row_map.len() as i32,
+        "ellipse rows must be contiguous in dy"
+    );
+    let rows: Vec<(i32, i32)> = row_map.into_values().collect();
     EllipseSpans {
         dy_min,
         rows,

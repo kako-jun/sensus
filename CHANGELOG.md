@@ -9,8 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **fix: blur 半径 [0.5, 1.0) px の dead zone を解消 (#178)**: `MIN_BLUR_RADIUS_PX` を 0.5 から 1.0 に引き上げ、「ぼけを適用するか」の閾値を `build_ellipse_spans` の等方カーネルが実効になる最小半径に一致させた。旧閾値では半径 [0.5, 1.0) が「ぼけ有効」と判定されながら原点のみの縮退カーネルで出力が入力と完全一致していた。GLSL シェーダ側の対応する閾値（`kMinRadiusPx` 等）も 1.0 に統一。あわせて、同一定数を流用していた 1D directional blur の短軸半径は `DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5 px` として分離し、乱視・眼振・前庭神経炎の純粋な 1D 性は従来どおり維持する。半径 1.0px 未満の弱いぼけは今後はぼけなしとして扱われる（可視挙動の変更）。
-
+- **fix: blur 半径 [0.5, 1.0) px の dead zone を解消 (#178)**: `MIN_BLUR_RADIUS_PX` を 0.5 から 1.0 に引き上げ、「ぼけを適用するか」の閾値を `build_ellipse_spans` の等方カーネルが実効になる最小半径に一致させた。旧閾値では半径 [0.5, 1.0) が「ぼけ有効」と判定されながら原点のみの縮退カーネルで出力が入力と完全一致していた。GLSL シェーダ側の対応する閾値（`kMinRadiusPx` 等）も 1.0 に統一。あわせて、同一定数を流用していた 1D directional blur の短軸半径は `DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5 px` として分離し、乱視・眼振・前庭神経炎の純粋な 1D 性は従来どおり維持する。半径 1.0px 未満の弱いぼけは今後はぼけなしとして扱われる（可視挙動の変更）。さらに、斜め軸の directional blur では長軸が 1.0px 以上でも格子点条件だけでは原点のみに縮退し得る（必要最小長軸は角度依存で最大約 2.01px）ため、`build_ellipse_spans` が縮退時に二次形式最小の 8 近傍格子点とその対蹠点を必ず含める方式 (a) を採用し、角度によらず「ぼけ有効ならカーネルが実効」を保証した（GLSL / sim ミラーも同一規則）。等方経路の挙動は不変。
 
 ## [0.6.2] - 2026-10-01
 
