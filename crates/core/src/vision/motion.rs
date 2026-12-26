@@ -161,7 +161,7 @@ pub fn vestibular_neuritis(img: DynamicImage, strength: f32) -> Result<DynamicIm
 
     // 水平方向の motion blur（強い揺れを表現）
     let blur_a = s * 0.04 * width as f32; // 長軸（水平）
-    let blur_b = MIN_BLUR_RADIUS_PX; // 短軸（ほぼ 0 の 1D ブラー）
+    let blur_b = DIRECTIONAL_SHORT_AXIS_RADIUS_PX; // 短軸（ほぼ 0 の 1D ブラー）
     if blur_a >= MIN_BLUR_RADIUS_PX {
         let (linear, alpha) = rgba_to_linear_planes(&shifted);
         // 水平方向の 1D blur: axis_rad = 0.0 (水平軸方向がボケ)
@@ -285,13 +285,13 @@ pub fn nystagmus(
     let blur_axis_rad = direction_deg.to_radians();
 
     let (linear, alpha) = rgba_to_linear_planes(&rgba);
-    // 1D directional blur: 短軸を MIN_BLUR_RADIUS_PX に縮退
+    // 1D directional blur: 短軸を DIRECTIONAL_SHORT_AXIS_RADIUS_PX に縮退
     let blurred = ellipse_blur(
         &linear,
         width,
         height,
         radius_px,
-        MIN_BLUR_RADIUS_PX,
+        DIRECTIONAL_SHORT_AXIS_RADIUS_PX,
         blur_axis_rad,
     );
     let out = linear_planes_to_rgba(&blurred, &alpha, width, height);

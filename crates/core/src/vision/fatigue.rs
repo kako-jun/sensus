@@ -69,7 +69,7 @@ pub fn eye_strain(img: DynamicImage, strength: f32) -> Result<DynamicImage> {
         })
         .collect();
 
-    // Step 2: 微小 disk blur（radius = strength * 1.5 px、min 0.5 px で有効）
+    // Step 2: 微小 disk blur（radius = strength * 1.5 px、min 1.0 px で有効）
     let blur_radius = s * 1.5;
     if blur_radius >= MIN_BLUR_RADIUS_PX {
         compressed = ellipse_blur(&compressed, width, height, blur_radius, blur_radius, 0.0);

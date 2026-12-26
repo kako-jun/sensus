@@ -127,7 +127,7 @@ pub(crate) use color::{
 pub(crate) use common::{
     ellipse_blur, isotropic_disk_blur_image, lerp, linear_planes_to_rgba,
     mask_mapped_blur_desaturate, normalize_strength, pack_u8, radius_from_strength,
-    rgba_to_linear_planes, sample_bilinear, MIN_BLUR_RADIUS_PX,
+    rgba_to_linear_planes, sample_bilinear, DIRECTIONAL_SHORT_AXIS_RADIUS_PX, MIN_BLUR_RADIUS_PX,
 };
 pub(crate) use refraction::normalize_axis_deg;
 

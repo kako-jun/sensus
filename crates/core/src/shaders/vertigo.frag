@@ -62,7 +62,7 @@ void main() {
     // 回転後の中心ピクセルとその alpha
     vec4 centerSample = texture(uTexture, srcUV);
 
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = centerSample;
         return;
     }

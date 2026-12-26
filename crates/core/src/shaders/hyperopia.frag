@@ -22,7 +22,7 @@ float linearToSrgb(float c) {
 
 // Fibonacci lattice による円形サンプリング（16 点）
 vec4 diskBlur(vec2 uv, float radius) {
-    if (radius < 0.5) return texture(uTexture, uv);
+    if (radius < 1.0) return texture(uTexture, uv);
 
     const int N = 16;
     // 黄金角 phi ≈ 137.508°

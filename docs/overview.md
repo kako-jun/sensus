@@ -334,7 +334,7 @@ corresponds to:
 | `presbyopia` | +3 D add | 0.012 rad | 0.006 | 0.011 (1.1%) |
 | `astigmatism` | -3 CD (cylinder) | 0.012 rad | 0.006 | 0.011 (long axis only) |
 
-Intermediate `strength` values scale the radius linearly. Below ~0.5 px
+Intermediate `strength` values scale the radius linearly. Below 1.0 px
 the filter is identity (sub-pixel blur is not perceptible). The
 "clinical maximum" column is the upper bound the slider represents — the
 real distribution of refractive error is wider, but sensus prioritises
@@ -361,7 +361,7 @@ function**, i.e. **1D directional blur** in the meridian perpendicular
 to the cylinder axis — *not* an elliptical disk.
 
 In sensus the kernel is built as an ellipse where the short axis is
-clamped to the sub-pixel floor (`MIN_BLUR_RADIUS_PX = 0.5 px`); this
+clamped to the sub-pixel floor (`DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5 px`); this
 makes the kernel degenerate into a 1-row directional box filter, which
 is the discrete approximation of the line spread function.
 

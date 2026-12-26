@@ -116,7 +116,7 @@ pub(crate) fn normalize_axis_deg(axis_deg: f32) -> f32 {
 /// strength=1.0 で約 -3CD 相当 (長軸半径 ≈ 1.1% × min(W,H))。
 ///
 /// 純粋 cylinder lens の line focus は **1D directional blur** が物理的に正しい。
-/// 短軸は `MIN_BLUR_RADIUS_PX` (0.5 px) で sub-pixel に縮退するため、
+/// 短軸は `DIRECTIONAL_SHORT_AXIS_RADIUS_PX` (0.5 px) で sub-pixel に縮退するため、
 /// 楕円カーネルは事実上ボケ方向の 1D box フィルタとして動作する。
 ///
 /// `axis_deg` の正規化ルールは [`normalize_axis_deg`] を参照。alpha は保持。
@@ -130,7 +130,7 @@ pub fn astigmatism(img: DynamicImage, strength: f32, axis_deg: f32) -> Result<Dy
     let axis_norm = normalize_axis_deg(axis_deg);
 
     let a_radius = s * ASTIGMATISM_MAX_RADIUS_RATIO * min_dim;
-    let b_radius = MIN_BLUR_RADIUS_PX; // short axis (sharp side)
+    let b_radius = DIRECTIONAL_SHORT_AXIS_RADIUS_PX; // short axis (sharp side)
 
     if s == 0.0 || a_radius < MIN_BLUR_RADIUS_PX {
         return Ok(DynamicImage::ImageRgba8(rgba));

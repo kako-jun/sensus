@@ -17,6 +17,12 @@ precision highp int;
 // 端は clamp-to-edge（CPU の edge replication と一致）。texture() は texel 中心を
 // nearest fetch するため CPU の整数ピクセル参照と一致する。
 //
+// #178 方式 (a): 斜め軸では a ≥ 1.0 でも格子点条件を満たす原点以外の点が
+// 無くカーネルが縮退し得る。その場合（事前カウントが 1 のとき）は、二次形式
+// u²/a² + v²/b² が最小の 8 近傍格子点とその対蹠点を必ず含める。CPU
+// build_ellipse_spans の nearest_lattice_point と同じ走査順 (dy→dx 昇順)・
+// 同じ式・同じ比較 (厳密に <) で選択し、CPU と一致させる。
+//
 // 半径上限: 回転した薄楕円の dy 範囲は最大 ±ceil(a) になり得る (軸 90° 付近)。
 // よって 2D 窓 [-RMAX, RMAX]² を走査する。RMAX=15 は min(W,H) ≲ 1363 まで
 // ceil(uRadiusPx) ≤ RMAX を満たし、CPU と bit 等価。これを超える巨大半径では
@@ -33,7 +39,7 @@ out vec4 fragColor;
 
 // CPU build_ellipse_spans の窓上限と一致させる定数（2*RMAX+1 = 31 行/列）。
 const int RMAX = 15;
-// CPU 短軸 b = MIN_BLUR_RADIUS_PX = 0.5px（シャープ方向, sub-pixel に縮退）。
+// CPU 短軸 b = DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5px（シャープ方向, sub-pixel に縮退。閾値 MIN_BLUR_RADIUS_PX とは別定数）。
 const float B_RADIUS = 0.5;
 
 float srgbToLinear(float c) {
@@ -45,7 +51,7 @@ float linearToSrgb(float c) {
 }
 
 void main() {
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = texture(uTexture, vTexCoord);
         return;
     }
@@ -64,6 +70,48 @@ void main() {
         rMax = RMAX;
     }
 
+    // #178 方式 (a) の事前判定: 格子点条件を満たす tap 数を数え、
+    // 最寄り格子点 (二次形式が最小の 8 近傍点) を CPU と同じ規則で選ぶ。
+    float preCount = 0.0;
+    for (int dy = -RMAX; dy <= RMAX; dy++) {
+        if (dy < -rMax || dy > rMax) {
+            continue;
+        }
+        for (int dx = -RMAX; dx <= RMAX; dx++) {
+            if (dx < -rMax || dx > rMax) {
+                continue;
+            }
+            float fdx = float(dx);
+            float fdy = float(dy);
+            float u = fdx * cosT + fdy * sinT;
+            float v = -fdx * sinT + fdy * cosT;
+            if ((u * u) / a2 + (v * v) / b2 <= 1.0) {
+                preCount += 1.0;
+            }
+        }
+    }
+    int bestDx = 1;
+    int bestDy = 0;
+    float bestQ = 1e30;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            float fdx = float(dx);
+            float fdy = float(dy);
+            float u = fdx * cosT + fdy * sinT;
+            float v = -fdx * sinT + fdy * cosT;
+            float q = (u * u) / a2 + (v * v) / b2;
+            if (q < bestQ) {
+                bestQ = q;
+                bestDx = dx;
+                bestDy = dy;
+            }
+        }
+    }
+    bool forceNearest = (preCount == 1.0);
+
     vec3 acc = vec3(0.0);
     float n = 0.0;
 
@@ -80,7 +128,9 @@ void main() {
             float fdy = float(dy);
             float u = fdx * cosT + fdy * sinT;
             float v = -fdx * sinT + fdy * cosT;
-            if ((u * u) / a2 + (v * v) / b2 <= 1.0) {
+            bool forced = forceNearest
+                && ((dx == bestDx && dy == bestDy) || (dx == -bestDx && dy == -bestDy));
+            if ((u * u) / a2 + (v * v) / b2 <= 1.0 || forced) {
                 vec2 offset = vec2(fdx, fdy) * uTexelSize;
                 vec4 s = texture(uTexture, vTexCoord + offset);
                 acc += vec3(srgbToLinear(s.r), srgbToLinear(s.g), srgbToLinear(s.b));

@@ -26,7 +26,7 @@ out vec4 fragColor;
 // highlight 抽出のしきい値（CPU の PHOTOPHOBIA_THRESHOLD と一致）
 const float kThreshold = 0.5;
 // bloom が視認できない最小半径（CPU の MIN_BLUR_RADIUS_PX と一致）
-const float kMinRadiusPx = 0.5;
+const float kMinRadiusPx = 1.0;
 
 float srgbToLinear(float c) {
     return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);

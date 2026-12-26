@@ -8,6 +8,8 @@ precision highp int;
 // astigmatism.frag と同一カーネル（CPU ellipse_blur の filled-ellipse box ミラー, #126）。
 // uniform 名のみ違い: uAxisDeg → uDirectionDeg（揺れ方向をそのままぼかし方向に使う,
 // astigmatism と異なり +90° しない）。詳細は astigmatism.frag のコメント参照。
+// #178 方式 (a) の強制包含（縮退時は二次形式が最小の 8 近傍点と対蹠点を
+// 必ず含める）も astigmatism.frag / CPU と同一規則で実装する。
 
 uniform sampler2D uTexture;
 uniform float uStrength;
@@ -25,6 +27,7 @@ out vec4 fragColor;
 // 大半径で CPU↔GLSL の厳密一致が要るなら、per-pixel ボックスではなく
 // 軸方向の固定タップ数サンプリングへ書き換えること（別 issue）。
 const int RMAX = 15;
+// CPU 短軸 b = DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5px（閾値 MIN_BLUR_RADIUS_PX とは別定数）。
 const float B_RADIUS = 0.5;
 
 float srgbToLinear(float c) {
@@ -36,7 +39,7 @@ float linearToSrgb(float c) {
 }
 
 void main() {
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = texture(uTexture, vTexCoord);
         return;
     }
@@ -53,6 +56,47 @@ void main() {
         rMax = RMAX;
     }
 
+    // #178 方式 (a): 事前カウントと最寄り格子点の選択（astigmatism.frag と同一）。
+    float preCount = 0.0;
+    for (int dy = -RMAX; dy <= RMAX; dy++) {
+        if (dy < -rMax || dy > rMax) {
+            continue;
+        }
+        for (int dx = -RMAX; dx <= RMAX; dx++) {
+            if (dx < -rMax || dx > rMax) {
+                continue;
+            }
+            float fdx = float(dx);
+            float fdy = float(dy);
+            float u = fdx * cosT + fdy * sinT;
+            float v = -fdx * sinT + fdy * cosT;
+            if ((u * u) / a2 + (v * v) / b2 <= 1.0) {
+                preCount += 1.0;
+            }
+        }
+    }
+    int bestDx = 1;
+    int bestDy = 0;
+    float bestQ = 1e30;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            float fdx = float(dx);
+            float fdy = float(dy);
+            float u = fdx * cosT + fdy * sinT;
+            float v = -fdx * sinT + fdy * cosT;
+            float q = (u * u) / a2 + (v * v) / b2;
+            if (q < bestQ) {
+                bestQ = q;
+                bestDx = dx;
+                bestDy = dy;
+            }
+        }
+    }
+    bool forceNearest = (preCount == 1.0);
+
     vec3 acc = vec3(0.0);
     float n = 0.0;
 
@@ -68,7 +112,9 @@ void main() {
             float fdy = float(dy);
             float u = fdx * cosT + fdy * sinT;
             float v = -fdx * sinT + fdy * cosT;
-            if ((u * u) / a2 + (v * v) / b2 <= 1.0) {
+            bool forced = forceNearest
+                && ((dx == bestDx && dy == bestDy) || (dx == -bestDx && dy == -bestDy));
+            if ((u * u) / a2 + (v * v) / b2 <= 1.0 || forced) {
                 vec2 offset = vec2(fdx, fdy) * uTexelSize;
                 vec4 s = texture(uTexture, vTexCoord + offset);
                 acc += vec3(srgbToLinear(s.r), srgbToLinear(s.g), srgbToLinear(s.b));
