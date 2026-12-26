@@ -188,7 +188,7 @@ pub(crate) fn build_ellipse_spans(a: f32, b: f32, axis_rad: f32) -> EllipseSpans
     // 挿入・拡張する必要があるため。反復順は dy 昇順で従来と一致）。
     let mut row_map: std::collections::BTreeMap<i32, (i32, i32)> =
         std::collections::BTreeMap::new();
-    let mut count: usize = 0;
+    let mut count: usize;
 
     for dy in -r_max..=r_max {
         for dx in -r_max..=r_max {
