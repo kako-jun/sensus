@@ -28,7 +28,7 @@ void main() {
     // 水平シフト
     vec2 shiftedUV = vec2(clamp(vTexCoord.x - uShiftTexel, 0.0, 1.0), vTexCoord.y);
 
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = texture(uTexture, shiftedUV);
         return;
     }

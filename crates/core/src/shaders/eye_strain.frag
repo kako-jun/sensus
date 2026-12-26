@@ -25,7 +25,7 @@ in vec2 vTexCoord;
 out vec4 fragColor;
 
 // blur が視認できない最小半径（CPU の MIN_BLUR_RADIUS_PX と一致）
-const float kMinRadiusPx = 0.5;
+const float kMinRadiusPx = 1.0;
 
 // sRGB -> linear
 float srgbToLinear(float c) {

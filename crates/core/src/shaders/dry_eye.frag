@@ -9,7 +9,7 @@ precision highp int;
 // 画面を 32x32 ピクセルのタイルに分割し、各タイルに 32bit 整数 spatial hash で
 // 擬似ランダムなノイズ値 noise(0..1) を割り当てる。各フラグメントが属するタイルの
 // noise から blur 半径 = noise * uStrength * 3.0 px を決め、その半径の等方 disk
-// （pillbox）で linear sRGB 空間の近傍を平均する。半径 < 0.5px のタイルは
+// （pillbox）で linear sRGB 空間の近傍を平均する。半径 < 1.0px のタイルは
 // パススルー（元画像そのまま）。
 //
 // ## CPU との一致根拠
@@ -65,7 +65,7 @@ void main() {
     }
 
     const float TILE_SIZE = 32.0;
-    const float MIN_BLUR_RADIUS_PX = 0.5;
+    const float MIN_BLUR_RADIUS_PX = 1.0;
 
     vec2 resolution = vec2(1.0) / uTexelSize;
     // CPU の整数ピクセル座標 (x, y)（top-left 規約）を復元する。

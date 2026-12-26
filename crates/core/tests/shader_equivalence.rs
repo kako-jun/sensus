@@ -141,7 +141,7 @@ fn sim_disk_blur(img: &RgbaImage, radius_px: f32) -> RgbaImage {
             let u = (x as f32 + 0.5) / w as f32;
             let v = (y as f32 + 0.5) / h as f32;
 
-            if radius_px < 0.5 {
+            if radius_px < 1.0 {
                 // pass-through
                 continue;
             }
@@ -204,7 +204,7 @@ fn sim_astigmatism(img: &RgbaImage, radius_px: f32, axis_deg: f32) -> RgbaImage 
 
     let mut out = img.clone();
 
-    if radius_px < 0.5 {
+    if radius_px < 1.0 {
         return out;
     }
 
@@ -267,7 +267,7 @@ fn sim_photophobia_glsl(img: &RgbaImage, radius_px: f32) -> RgbaImage {
     const N: usize = 16;
     const PHI: f32 = 2.399_963_2; // 黄金角（.frag と同じ）
     const THRESHOLD: f32 = 0.5;
-    const MIN_RADIUS_PX: f32 = 0.5;
+    const MIN_RADIUS_PX: f32 = 1.0;
     let (w, h) = img.dimensions();
     let texel_w = 1.0 / w as f32;
     let texel_h = 1.0 / h as f32;
@@ -552,7 +552,7 @@ fn shader_equiv_presbyopia_strength_1_0_psnr() {
 #[test]
 fn shader_equiv_photophobia_strength_1_0_psnr() {
     // color_chart_32 は灰(200,200,200) と緑(50,200,50) の象限が luma>0.5 となり
-    // bloom 源になる。min_dim=32 → radius_px = 0.05*32 = 1.6px（>= 0.5）。
+    // bloom 源になる。min_dim=32 → radius_px = 0.05*32 = 1.6px（>= 1.0）。
     let img = color_chart_32();
     let uni = photophobia_uniforms(1.0, 32, 32);
     let cpu_out = photophobia(img.clone(), 1.0).unwrap().to_rgba8();
@@ -597,8 +597,8 @@ fn half_bright(w: u32, h: u32) -> DynamicImage {
 
 #[test]
 fn shader_equiv_photophobia_strength_0_5_psnr() {
-    // 中間値 strength=0.5: bloom 半径 = 0.5*0.05*32 = 0.8px（>= 0.5 → bloom あり）。
-    // pillbox（CPU）と 16tap Fibonacci 近似（GLSL）の差が出やすい小半径領域。
+    // 中間値 strength=0.5: bloom 半径 = 0.5*0.05*32 = 0.8px（< 1.0 → #178 以降は bloom なし）。
+    // CPU・GLSL ともに閾値未満で bloom がゼロになる領域の一致を検証する。
     let img = color_chart_32();
     let uni = photophobia_uniforms(0.5, 32, 32);
     let cpu_out = photophobia(img.clone(), 0.5).unwrap().to_rgba8();
@@ -613,7 +613,7 @@ fn shader_equiv_photophobia_strength_0_5_psnr() {
 #[test]
 fn shader_equiv_photophobia_strength_0_0_is_identity() {
     // strength=0.0: CPU は早期 return で入力をそのまま返す。
-    // GLSL ミラーも radius_px=0（< 0.5）で bloom ゼロ → 入力不変であるべき。
+    // GLSL ミラーも radius_px=0（< 1.0）で bloom ゼロ → 入力不変であるべき。
     // CPU と GLSL の両方が「入力 == 出力」になることを確認する。
     let img = color_chart_32();
     let uni = photophobia_uniforms(0.0, 32, 32);
@@ -633,27 +633,27 @@ fn shader_equiv_photophobia_strength_0_0_is_identity() {
 
 #[test]
 fn shader_equiv_photophobia_radius_below_min_no_bloom() {
-    // radius_px < 0.5（MIN_BLUR_RADIUS_PX）境界: bloom が完全にゼロになること。
-    // 8x8 + strength=1.0 → radius = 0.05*8 = 0.4px < 0.5 → CPU/GLSL とも bloom なし。
+    // radius_px < 1.0（MIN_BLUR_RADIUS_PX）境界: bloom が完全にゼロになること。
+    // 8x8 + strength=1.0 → radius = 0.05*8 = 0.4px < 1.0 → CPU/GLSL とも bloom なし。
     // ハイライトを含む画像でも出力が入力と一致する（bloom 加算が起きない）。
     let img = half_bright(8, 8);
     let uni = photophobia_uniforms(1.0, 8, 8);
     assert!(
-        uni.radius_px < 0.5,
-        "前提: radius_px {} は 0.5 未満であるべき",
+        uni.radius_px < 1.0,
+        "前提: radius_px {} は 1.0 未満であるべき",
         uni.radius_px
     );
     let input = img.to_rgba8();
     let gpu_sim = sim_photophobia_glsl(&input, uni.radius_px);
     assert_eq!(
         gpu_sim, input,
-        "radius<0.5: bloom が加算されている（境界で bloom ゼロになっていない）"
+        "radius<1.0: bloom が加算されている（境界で bloom ゼロになっていない）"
     );
     // CPU 側も同じ境界で bloom ゼロ（identity）になることを確認し、両側を守る。
     let cpu_out = photophobia(img.clone(), 1.0).unwrap().to_rgba8();
     assert_eq!(
         cpu_out, input,
-        "radius<0.5: CPU 側で bloom が加算されている（境界で identity になっていない）"
+        "radius<1.0: CPU 側で bloom が加算されている（境界で identity になっていない）"
     );
 }
 
@@ -707,7 +707,7 @@ fn shader_equiv_photophobia_non_square_32x64_psnr() {
 fn shader_equiv_photophobia_bloom_spreads_from_bright_point() {
     // 効果アサート（identity 偽陽性の排除）: 暗背景に明るい点 1px を置くと、
     // bloom が周囲（隣接画素）へ広がり、かつ画像端の暗部は不変であること。
-    // 64x64 → radius = 0.05*64 = 3.2px（>= 0.5）。GLSL ミラーで検証する。
+    // 64x64 → radius = 0.05*64 = 3.2px（>= 1.0）。GLSL ミラーで検証する。
     let img = bright_point_on_dark(64, 64);
     let uni = photophobia_uniforms(1.0, 64, 64);
     let input = img.to_rgba8();
@@ -803,7 +803,7 @@ fn color_chart_wh(w: u32, h: u32) -> DynamicImage {
 // ---------------------------------------------------------------------------
 // #126: 乱視 実ブラー領域での CPU↔GLSL カーネル統一テスト
 //
-// 既存の astigmatism テストは 32px 画像（radius = 0.011*32 = 0.35px < 0.5px）の
+// 既存の astigmatism テストは 32px 画像（radius = 0.011*32 = 0.35px < 1.0px）の
 // passthrough 領域でしか検証しておらず、実ブラー領域のカーネル乖離が隠れていた。
 // #126 で .frag を CPU ellipse_blur（filled-ellipse box）に統一したので、256px の
 // 鋭エッジ画像（radius = 0.011*256 = 2.82px の実ブラー）で軸 0/45/90 を検証する。
@@ -816,11 +816,11 @@ fn color_chart_wh(w: u32, h: u32) -> DynamicImage {
 fn shader_equiv_astigmatism_real_blur_sharp_edge_axes() {
     let img = color_chart_wh(256, 256);
     let min_dim = 256u32;
-    // strength=1.0 で radius = 0.011*256 = 2.816px（実ブラー、> 0.5px）。
+    // strength=1.0 で radius = 0.011*256 = 2.816px（実ブラー、> 1.0px）。
     for sharp_axis in [0.0_f32, 45.0, 90.0] {
         let uni = astigmatism_uniforms(1.0, min_dim, sharp_axis);
         assert!(
-            uni.radius_px > 0.5,
+            uni.radius_px > 1.0,
             "テスト前提: radius {}px が実ブラー領域でない",
             uni.radius_px
         );
@@ -893,7 +893,7 @@ fn shader_equiv_nystagmus_real_blur_sharp_edge_axes() {
     let amplitude = 0.12; // radius = 0.12*1.0*64 = 7.68px（実ブラー、ceil=8 < RMAX=15）
     for dir in [0.0_f32, 45.0, 90.0] {
         let u = nystagmus_uniforms(1.0, amplitude, dir, min_dim);
-        assert!(u.radius_px > 0.5 && u.radius_px.ceil() <= 15.0);
+        assert!(u.radius_px > 1.0 && u.radius_px.ceil() <= 15.0);
         let cpu = nystagmus(img.clone(), 1.0, amplitude, dir)
             .unwrap()
             .to_rgba8();
@@ -922,7 +922,7 @@ fn make_test_image() -> DynamicImage {
 /// - processedAt(uv): contrast 圧縮 + vignette を済ませた linear sRGB
 ///   - compressed = 0.5 + (lin - 0.5) * (1.0 - strength * 0.15)
 ///   - vignette   = 1.0 - strength * 0.3 * smoothstep(0.3, 1.2, dot(nuv, nuv))
-/// - disk blur: 半径 < 0.5px なら center のみ、それ以外は Fibonacci lattice 16 tap で
+/// - disk blur: 半径 < 1.0px なら center のみ、それ以外は Fibonacci lattice 16 tap で
 ///   processedAt を円盤状に平均（CPU の厳密 pillbox を 16tap で近似）
 /// - out = sRGB encode
 ///
@@ -936,7 +936,7 @@ fn simulate_eye_strain_glsl(
 ) -> RgbaImage {
     const N: usize = 16;
     const PHI: f32 = 2.399_963_2; // 黄金角（.frag と同じ）
-    const MIN_RADIUS_PX: f32 = 0.5;
+    const MIN_RADIUS_PX: f32 = 1.0;
     let src = img.to_rgba8();
     let (w, h) = src.dimensions();
     let texel_w = texel_size[0];
@@ -1037,8 +1037,8 @@ fn shader_equiv_eye_strain_strength_1_0_psnr() {
 
 #[test]
 fn shader_equiv_eye_strain_strength_0_5_psnr() {
-    // strength=0.5 では radius = 0.75px。MIN_BLUR_RADIUS_PX(0.5) を上回るため
-    // CPU・GLSL ともに blur 段が有効。
+    // strength=0.5 では radius = 0.75px。MIN_BLUR_RADIUS_PX(1.0) 未満のため
+    // CPU・GLSL ともに blur 段は無効で、contrast+vignette のみで一致する（#178）。
     let img = make_test_image();
     let (w, h) = img.to_rgba8().dimensions();
     let uni = eye_strain_uniforms(0.5, w, h);
@@ -1091,7 +1091,7 @@ fn gradient_128() -> DynamicImage {
 #[test]
 fn shader_equiv_eye_strain_strength_0_0_is_identity() {
     // strength=0.0: CPU は早期 return で入力をそのまま byte-exact に返す（契約）。
-    // GLSL ミラーは radius_px=0（< 0.5）で center 経路のみ。さらに strength=0 で
+    // GLSL ミラーは radius_px=0（< 1.0）で center 経路のみ。さらに strength=0 で
     // contrast 係数=1・vignette=1 となり processedAt の式は入力そのものを返す（効果オフ）。
     //
     // ただし GLSL ミラーは center texel を u=(x+0.5)/w の nearest サンプリングで読むため
@@ -1121,16 +1121,16 @@ fn shader_equiv_eye_strain_strength_0_0_is_identity() {
 
 #[test]
 fn shader_equiv_eye_strain_radius_below_min_no_blur() {
-    // radius < 0.5（MIN_BLUR_RADIUS_PX）境界: blur 段が無効化され contrast+vignette
-    // のみになること。strength=0.3 → radius = 0.3*1.5 = 0.45px < 0.5（画像サイズ非依存）。
+    // radius < 1.0（MIN_BLUR_RADIUS_PX）境界: blur 段が無効化され contrast+vignette
+    // のみになること。strength=0.3 → radius = 0.3*1.5 = 0.45px < 1.0（画像サイズ非依存）。
     // GLSL ミラーが「16tap 平均（blur 有）」ではなく「center 経路（blur 無）」を通ること
     // を、radius を 0 に強制した参照出力と byte-exact 一致で証明する。
     let img = make_test_image();
     let (w, h) = img.to_rgba8().dimensions();
     let uni = eye_strain_uniforms(0.3, w, h);
     assert!(
-        uni.radius_px < 0.5,
-        "前提: radius_px {} は 0.5 未満であるべき",
+        uni.radius_px < 1.0,
+        "前提: radius_px {} は 1.0 未満であるべき",
         uni.radius_px
     );
     // blur 段を強制的に無効化した参照（radius_px=0 → center 経路確定）。
@@ -1138,12 +1138,12 @@ fn shader_equiv_eye_strain_radius_below_min_no_blur() {
     let glsl_out = simulate_eye_strain_glsl(&img, uni.strength, uni.radius_px, uni.texel_size);
     assert_eq!(
         glsl_out, no_blur_ref,
-        "radius<0.5: blur 段が無効化されず 16tap 平均が走っている（境界判定が壊れている）"
+        "radius<1.0: blur 段が無効化されず 16tap 平均が走っている（境界判定が壊れている）"
     );
     // CPU も同じ境界で blur をスキップし、両者が PSNR ≥ 30 dB で一致すること。
     let cpu_out = eye_strain(img.clone(), 0.3).unwrap().to_rgba8();
     let db = psnr(&cpu_out, &glsl_out);
-    assert!(db >= 30.0, "eye_strain radius<0.5: PSNR {db:.1} dB < 30 dB");
+    assert!(db >= 30.0, "eye_strain radius<1.0: PSNR {db:.1} dB < 30 dB");
 }
 
 #[test]
@@ -1774,7 +1774,7 @@ fn sim_vestibular_neuritis(img: &RgbaImage, radius_px: f32, shift_texel: f32) ->
             let u_base = (x as f32 + 0.5) / w as f32 - shift_texel;
             let v = (y as f32 + 0.5) / h as f32;
             let u_base = u_base.clamp(0.0, 1.0);
-            if radius_px < 0.5 {
+            if radius_px < 1.0 {
                 let px = img.get_pixel(
                     ((u_base * w as f32).round() as i32).clamp(0, w as i32 - 1) as u32,
                     y,
@@ -2887,7 +2887,7 @@ fn sim_dry_eye_glsl(img: &RgbaImage, strength: f32) -> RgbaImage {
         return img.clone();
     }
     const TILE_SIZE: f32 = 32.0;
-    const MIN_BLUR_RADIUS_PX: f32 = 0.5;
+    const MIN_BLUR_RADIUS_PX: f32 = 1.0;
 
     let sample_lin = |px: f32, py: f32| -> [f32; 3] {
         let xi = (px.clamp(0.0, (w - 1) as f32)) as u32;
@@ -3214,16 +3214,16 @@ fn shader_equiv_dry_eye_large_128_psnr() {
 
 #[test]
 fn dry_eye_tile_passthrough_boundary_straddles_min_radius() {
-    // タイルノイズ * strength * 3px が MIN_BLUR_RADIUS_PX(0.5) を跨ぐ境界の検証。
-    // 8x8 タイルぶんの tile_hash を CPU と同一式で評価し、passthrough(<0.5px) と
-    // blur(>=0.5px) の両タイルが共存することを確認する（radius 係数 *3・閾値 0.5 が
+    // タイルノイズ * strength * 3px が MIN_BLUR_RADIUS_PX(1.0) を跨ぐ境界の検証。
+    // 8x8 タイルぶんの tile_hash を CPU と同一式で評価し、passthrough(<1.0px) と
+    // blur(>=1.0px) の両タイルが共存することを確認する（radius 係数 *3・閾値 1.0 が
     // 実際に境界として機能している）。
     let mut saw_passthrough = false;
     let mut saw_blur = false;
     for ty in 0..8u32 {
         for tx in 0..8u32 {
             let r = dry_eye_tile_hash(tx, ty) * 1.0 * 3.0;
-            if r < 0.5 {
+            if r < 1.0 {
                 saw_passthrough = true;
             } else {
                 saw_blur = true;
@@ -3611,18 +3611,18 @@ fn shader_equiv_nystagmus_strength_0_0_is_identity() {
 #[test]
 fn shader_equiv_nystagmus_radius_below_min_is_passthrough() {
     use sensus_core::shaders::nystagmus_uniforms;
-    // amplitude*strength*min_dim < 0.5 → CPU/GLSL ともに passthrough
+    // amplitude*strength*min_dim < 1.0 → CPU/GLSL ともに passthrough
     let img = gradient_32();
-    let amplitude = 0.001; // 0.001 * 1.0 * 32 = 0.032px < 0.5
+    let amplitude = 0.001; // 0.001 * 1.0 * 32 = 0.032px < 1.0
     let u = nystagmus_uniforms(1.0, amplitude, 0.0, 32);
-    assert!(u.radius_px < 0.5);
+    assert!(u.radius_px < 1.0);
     let cpu = nystagmus(img.clone(), 1.0, amplitude, 0.0)
         .unwrap()
         .to_rgba8();
     assert_eq!(
         cpu.as_raw(),
         img.to_rgba8().as_raw(),
-        "nystagmus radius<0.5px は passthrough でなければならない"
+        "nystagmus radius<1.0px は passthrough でなければならない"
     );
     let gpu = sim_astigmatism(&img.to_rgba8(), u.radius_px, u.direction_deg);
     assert_eq!(gpu.as_raw(), img.to_rgba8().as_raw());
@@ -3731,7 +3731,7 @@ fn sim_uv_rotation_glsl(img: &RgbaImage, angle: f32, aspect: f32) -> RgbaImage {
 }
 
 /// vertigo.frag の忠実ミラー: aspect 補正逆回転 + 16tap disk blur（linear sRGB）。
-/// `radius_px < 0.5` のとき blur 段はスキップ（回転のみ）。
+/// `radius_px < 1.0` のとき blur 段はスキップ（回転のみ）。
 fn sim_vertigo_glsl(img: &RgbaImage, angle: f32, aspect: f32, radius_px: f32) -> RgbaImage {
     const N: usize = 16;
     const PHI: f32 = 2.399_963_2; // 黄金角（.frag と同じ）
@@ -3754,7 +3754,7 @@ fn sim_vertigo_glsl(img: &RgbaImage, angle: f32, aspect: f32, radius_px: f32) ->
             let src_v = raw_v.clamp(0.0, 1.0);
             let center = sample_glsl_bilinear(img, src_u, src_v);
 
-            if radius_px < 0.5 {
+            if radius_px < 1.0 {
                 out.put_pixel(
                     x,
                     y,
@@ -3826,14 +3826,14 @@ fn vertigo_radius_px(strength: f32, w: u32, h: u32) -> f32 {
 
 #[test]
 fn shader_equiv_vertigo_square_no_blur_psnr() {
-    // 32px 正方形 + s=1.0: blur_radius = 0.015*32 = 0.48 < 0.5 → CPU/.frag とも blur 無し。
+    // 32px 正方形 + s=1.0: blur_radius = 0.015*32 = 0.48 < 1.0 → CPU/.frag とも blur 無し。
     // UV 回転（.frag）= ピクセル回転（CPU）が成立する領域で等価を取る。
     let img = gradient_32();
     let time_t = 1.0; // sin(2π*0.3*1.0) ≈ sin(1.885) ≈ 0.951 → 非ゼロ角
     let angle = vertigo_angle(1.0, time_t);
     assert!(angle.abs() > 0.01, "回転角がほぼ 0（テスト設計ミス）");
     let radius = vertigo_radius_px(1.0, 32, 32);
-    assert!(radius < 0.5, "32px square は blur 無し領域のはず");
+    assert!(radius < 1.0, "32px square は blur 無し領域のはず");
     let cpu = vertigo(img.clone(), 1.0, time_t).unwrap().to_rgba8();
     let gpu = sim_vertigo_glsl(&img.to_rgba8(), angle, 1.0, radius);
     let db = psnr(&cpu, &gpu);
@@ -3846,7 +3846,7 @@ fn shader_equiv_vertigo_square_no_blur_psnr() {
 
 #[test]
 fn shader_equiv_vertigo_nonsquare_64x32_psnr() {
-    // 非正方形 64×32（aspect=2.0）。blur 半径 = 0.015*32 = 0.48 < 0.5 → 回転のみ。
+    // 非正方形 64×32（aspect=2.0）。blur 半径 = 0.015*32 = 0.48 < 1.0 → 回転のみ。
     // aspect 補正により .frag の UV 回転が CPU のピクセル回転と一致することを確認。
     let img = gradient_wh(64, 32);
     let time_t = 1.0;
@@ -3884,7 +3884,7 @@ fn shader_equiv_vertigo_nonsquare_32x64_psnr() {
 
 #[test]
 fn shader_equiv_vertigo_large_with_blur_psnr() {
-    // 大画像 128×96（aspect≈1.333）。blur 半径 = 0.015*96 = 1.44 ≥ 0.5 → blur が効く。
+    // 大画像 128×96（aspect≈1.333）。blur 半径 = 0.015*96 = 1.44 ≥ 1.0 → blur が効く。
     // 回転 + disk blur の両方を含めて CPU↔.frag 一致を確認する。
     let img = gradient_wh(128, 96);
     let time_t = 1.0;
@@ -3892,7 +3892,7 @@ fn shader_equiv_vertigo_large_with_blur_psnr() {
     let aspect = 128.0 / 96.0;
     let radius = vertigo_radius_px(1.0, 128, 96);
     assert!(
-        radius >= 0.5,
+        radius >= 1.0,
         "128x96 は blur が効くはず（radius={radius}）"
     );
     let cpu = vertigo(img.clone(), 1.0, time_t).unwrap().to_rgba8();
@@ -4703,7 +4703,7 @@ fn sim_depth_aware_blur_glsl(
 ) -> RgbaImage {
     const N: usize = 16;
     const PHI: f32 = 2.399_963_2;
-    const MIN_RADIUS_PX: f32 = 0.5;
+    const MIN_RADIUS_PX: f32 = 1.0;
     let (w, h) = img.dimensions();
     let texel_w = 1.0 / w as f32;
     let texel_h = 1.0 / h as f32;

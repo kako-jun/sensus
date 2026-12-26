@@ -25,6 +25,7 @@ out vec4 fragColor;
 // 大半径で CPU↔GLSL の厳密一致が要るなら、per-pixel ボックスではなく
 // 軸方向の固定タップ数サンプリングへ書き換えること（別 issue）。
 const int RMAX = 15;
+// CPU 短軸 b = DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5px（閾値 MIN_BLUR_RADIUS_PX とは別定数）。
 const float B_RADIUS = 0.5;
 
 float srgbToLinear(float c) {
@@ -36,7 +37,7 @@ float linearToSrgb(float c) {
 }
 
 void main() {
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = texture(uTexture, vTexCoord);
         return;
     }

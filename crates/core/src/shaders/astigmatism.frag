@@ -33,7 +33,7 @@ out vec4 fragColor;
 
 // CPU build_ellipse_spans の窓上限と一致させる定数（2*RMAX+1 = 31 行/列）。
 const int RMAX = 15;
-// CPU 短軸 b = MIN_BLUR_RADIUS_PX = 0.5px（シャープ方向, sub-pixel に縮退）。
+// CPU 短軸 b = DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5px（シャープ方向, sub-pixel に縮退。閾値 MIN_BLUR_RADIUS_PX とは別定数）。
 const float B_RADIUS = 0.5;
 
 float srgbToLinear(float c) {
@@ -45,7 +45,7 @@ float linearToSrgb(float c) {
 }
 
 void main() {
-    if (uRadiusPx < 0.5) {
+    if (uRadiusPx < 1.0) {
         fragColor = texture(uTexture, vTexCoord);
         return;
     }

@@ -361,7 +361,7 @@ function**, i.e. **1D directional blur** in the meridian perpendicular
 to the cylinder axis — *not* an elliptical disk.
 
 In sensus the kernel is built as an ellipse where the short axis is
-clamped to the sub-pixel floor (`MIN_BLUR_RADIUS_PX = 0.5 px`); this
+clamped to the sub-pixel floor (`DIRECTIONAL_SHORT_AXIS_RADIUS_PX = 0.5 px`); this
 makes the kernel degenerate into a 1-row directional box filter, which
 is the discrete approximation of the line spread function.
 

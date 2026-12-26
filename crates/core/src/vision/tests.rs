@@ -619,17 +619,97 @@ fn myopia_is_more_blurred_than_hyperopia_at_full_strength() {
 }
 
 // ---------------------------------------------------------------
-// 極小画像 (半径 < 0.5px) は identity になる
+// 極小画像 (半径 < 1.0px) は identity になる
 // ---------------------------------------------------------------
 
 #[test]
 fn tiny_image_yields_identity_below_min_radius() {
-    // 4x4 で myopia(strength=1.0): radius = 1.0 * 0.05 * 4 = 0.2px < 0.5
+    // 4x4 で myopia(strength=1.0): radius = 1.0 * 0.05 * 4 = 0.2px < 1.0
     // → identity になる契約。
     let input = solid_rgba(4, 4, [10, 20, 30, 200]);
     let original = raw_rgba_vec(&input);
     let out = myopia(input, 1.0).unwrap();
     assert_eq!(raw_rgba_vec(&out), original);
+}
+
+// ---------------------------------------------------------------
+// #178: 半径 [0.5, 1.0) の dead zone がないこと
+// ---------------------------------------------------------------
+
+#[test]
+fn blur_radius_below_1px_is_not_treated_as_effective() {
+    // 閾値はカーネルが実効になる最小半径 1.0px に一致する。
+    assert_eq!(MIN_BLUR_RADIUS_PX, 1.0);
+    // [0.5, 1.0) は「ぼけ有効」ではなく identity（ぼけなし）として扱う。
+    // 旧閾値 0.5 ではこの範囲が有効判定なのに縮退カーネルで no-op になる
+    // dead zone だった。
+    let input = center_white_dot(32);
+    let original = raw_rgba_vec(&input);
+    for radius in [0.5_f32, 0.75, 0.999] {
+        let out = isotropic_disk_blur_image(input.clone(), radius).unwrap();
+        assert_eq!(
+            raw_rgba_vec(&out),
+            original,
+            "radius={radius} must be treated as no blur (below MIN_BLUR_RADIUS_PX)"
+        );
+    }
+}
+
+#[test]
+fn blur_radius_at_1px_is_effective() {
+    // 閾値ちょうど (1.0px) では十字カーネルが実効になり、出力は入力と
+    // 一致しない（有効判定の範囲に no-op が残っていないことの裏側）。
+    let input = center_white_dot(32);
+    let original = raw_rgba_vec(&input);
+    let out = isotropic_disk_blur_image(input, 1.0).unwrap();
+    assert_ne!(
+        raw_rgba_vec(&out),
+        original,
+        "radius=1.0 must actually blur (non-degenerate kernel)"
+    );
+}
+
+#[test]
+fn depth_blur_radius_in_dead_zone_range_is_identity_by_design() {
+    // Issue #178 の実測ケース相当: focus=0.5, depth=0 のビン半径が
+    // [0.5, 1.0) に入る条件 (delta=0.5, ratio=0.025, min_dim=64 → 0.8px)。
+    // 旧実装では「ぼけ有効」なのにバイト一致する dead zone だったが、
+    // 閾値引き上げ後はぼけなしとして扱われるため一致が正しい挙動になる。
+    let input = center_white_dot(64);
+    let depth = solid_rgba(64, 64, [0, 0, 0, 255]);
+    let original = raw_rgba_vec(&input);
+    let out = depth_aware_blur(input, &depth, 0.5, 0.025, DepthBlurKind::DepthOfField).unwrap();
+    assert_eq!(raw_rgba_vec(&out), original);
+}
+
+#[test]
+fn astigmatism_short_axis_stays_one_row_after_threshold_raise() {
+    // 閾値引き上げに伴い短軸まで 1.0px にすると 1D 性が壊れるため、短軸は
+    // DIRECTIONAL_SHORT_AXIS_RADIUS_PX (0.5px) のままであることの回帰確認:
+    // 中央ドットを axis=90 (ボケ方向=水平) でぼかしても、中心の上下画素は
+    // 黒のまま (短軸方向へは広がらない) で、左右画素へは広がる。
+    assert_eq!(DIRECTIONAL_SHORT_AXIS_RADIUS_PX, 0.5);
+    let input = center_white_dot(101);
+    let out = astigmatism(input, 1.0, 90.0).unwrap().to_rgba8();
+    let c = 50_u32;
+    assert!(
+        out.get_pixel(c + 1, c)[0] > 0,
+        "must spread along blur axis"
+    );
+    assert!(
+        out.get_pixel(c - 1, c)[0] > 0,
+        "must spread along blur axis"
+    );
+    assert_eq!(
+        out.get_pixel(c, c + 1)[0],
+        0,
+        "must not spread along short axis"
+    );
+    assert_eq!(
+        out.get_pixel(c, c - 1)[0],
+        0,
+        "must not spread along short axis"
+    );
 }
 
 #[test]
@@ -3482,7 +3562,7 @@ fn field_loss_blur_strength_changes_probe_pixel() {
 #[test]
 fn field_loss_blur_zero_mask_is_strict_identity() {
     // 128px: bin0 が「ビン中心方式」に変異した場合の半径 (0.0078125 * min(W,H)
-    // = 1.0px) が MIN_BLUR_RADIUS_PX(0.5px) を明確に超え、5画素十字カーネルで
+    // = 1.0px) が MIN_BLUR_RADIUS_PX(1.0px) 以上で、5画素十字カーネルで
     // 実際に近傍を混ぜるようにする。64px だと変異後半径がちょうど 0.5px になり
     // カーネルが原点 1 画素のみに退化して恒等と見分けがつかず、mutation test が
     // 誤って green になる（実測済み、#166 と同じ「境界値で偽陰性」パターン）。

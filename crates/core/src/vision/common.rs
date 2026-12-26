@@ -43,8 +43,21 @@ pub(crate) fn pack_u8(c: f32) -> u8 {
     }
 }
 
-/// 識別不能とみなす最小半径 (px)。1px 未満のぼけは視認できないため identity。
-pub(crate) const MIN_BLUR_RADIUS_PX: f32 = 0.5;
+/// ぼけを適用するかどうかの閾値となる最小半径 (px)。
+///
+/// `build_ellipse_spans` の等方カーネルは半径 1.0px 未満だと原点のみの
+/// 縮退カーネル（実質 no-op）になるため、閾値はカーネルが実効になる
+/// 最小半径 1.0px に一致させる（#178）。これにより「ぼけ有効」と判定
+/// される範囲（`radius >= MIN_BLUR_RADIUS_PX`）に dead zone はない。
+pub(crate) const MIN_BLUR_RADIUS_PX: f32 = 1.0;
+
+/// 1D directional blur の短軸半径 (px)。
+///
+/// 乱視・眼振・前庭神経炎の 1D カーネルで使う短軸で、閾値ではない。
+/// 長軸が `MIN_BLUR_RADIUS_PX` 以上なら短軸が 1.0px 未満でもカーネルは
+/// 長軸方向に実効になる。0.5px に置くことで短軸方向の格子点を持たず、
+/// カーネルは 1 行（列）の directional box filter に縮退する。
+pub(crate) const DIRECTIONAL_SHORT_AXIS_RADIUS_PX: f32 = 0.5;
 
 /// strength を 0.0..=1.0 に正規化する。NaN は 0 (identity) として扱う。
 ///
@@ -304,15 +317,11 @@ pub(crate) fn radius_from_strength(img: &DynamicImage, strength: f32, max_ratio:
 /// `desaturate_max` は mask=1.0 における最大低下率）。alpha は元画像から
 /// 変更せず保持する。
 ///
-/// > **既知の dead zone（#178）**: `MIN_BLUR_RADIUS_PX`（0.5px）は「ぼけを
-/// > 適用するか」の閾値だが、`build_ellipse_spans` は半径 1.0px 未満だと
-/// > dx=±1 が有効にならず原点のみの縮退カーネル（実質 no-op）を返す。
-/// > 中間ビンの半径が `[0.5, 1.0)` px に落ちると「ぼけ有効」判定なのに
-/// > 出力が入力と一致する。本関数は `FIELD_LOSS_MAX_RADIUS_RATIO=0.125` の
-/// > とき `radius(bin=1) = max_radius_px / 7 = 0.125/7 × min(W,H)` なので、
-/// > `min(W,H)` がおよそ `[28, 56)` px の画像でビン 1 がこの dead zone に
-/// > 入りうる（この基盤を使う全フィルタ共通の既存問題であり本関数固有では
-/// > ない。同 Issue で解決すること）。
+/// > **dead zone の解消（#178）**: 閾値 `MIN_BLUR_RADIUS_PX` は 1.0px で、
+/// > `build_ellipse_spans` の等方カーネルが実効になる最小半径と一致する。
+/// > 半径 1.0px 未満のビンは identity として扱われ、1.0px 以上のビンは
+/// > 原点以外の格子点を持つカーネルで実際にぼけるため、「ぼけ有効」判定
+/// > なのに出力が入力と一致する範囲はない。
 pub(crate) fn mask_mapped_blur_desaturate(
     rgba: &RgbaImage,
     mask: &[f32],
