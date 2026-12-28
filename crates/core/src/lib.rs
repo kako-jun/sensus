@@ -626,12 +626,12 @@ impl Filter {
                  night blindness involves."
             }
             Filter::BppvRotation => {
-                "Shows a continuous periodic rotation (or one representative phase on a \
+                "Shows a continuous periodic rotation (or one representative phase in a \
                  still image); real BPPV attacks are brief (under a minute), triggered by \
                  specific head positions, and accompanied by nystagmus."
             }
             Filter::Vertigo => {
-                "Shows a continuous periodic rotation (or one representative phase on a \
+                "Shows a continuous periodic rotation (or one representative phase in a \
                  still image); real vertigo is a felt sensation of motion, often \
                  accompanied by nausea, that this animation only approximates visually."
             }
@@ -1200,41 +1200,65 @@ mod tests {
         }
     }
 
+    /// citation() / limitations() 共通の内部参照検査 (kako-jun/sensus#189、PR #198
+    /// レビューで共通化)。どちらも利用者向け UI にそのまま表示されるので、内部
+    /// ドキュメントへの参照・Rust の識別子・API パラメータ名・実装都合の語を
+    /// 含めない。検査は大小区別なし (小文字化して照合)。
+    ///
+    /// 対象パターン: `adr` / `.rs` / `.md` / `docs/` / `cpu` / `strength` /
+    /// `field_loss_mode` / `fieldlossmode` と、`::` / バッククォート。
+    /// 汎用の `see ` は対象にしない (書誌注記 "see also …" のような正当な用法を
+    /// 誤検出するため。内部参照は `adr` / `.rs` / `.md` / `docs/` 等で捕捉する)。
+    /// `blur` / `darken` も対象にしない ("motion blur" / "darkened" のような
+    /// 利用者向けの平易な英語として正当に現れるため)。
+    /// `adr` だけは語頭の出現に限る: 素朴な部分文字列照合では Hemianopia の
+    /// "quadrantic" のような正当な語を誤検出するので、トークン先頭が `adr` で
+    /// ある場合 (例: `adr-0004`、`adr 0004`) だけを内部参照とみなす。
+    fn assert_no_internal_references(filter: &Filter, text: &str) {
+        assert!(
+            !text.contains("::") && !text.contains('`'),
+            "{filter:?}: user-facing text must not contain Rust identifiers: {text}"
+        );
+        let lower = text.to_lowercase();
+        for pattern in [
+            ".rs",
+            ".md",
+            "docs/",
+            "cpu",
+            "strength",
+            "field_loss_mode",
+            "fieldlossmode",
+        ] {
+            assert!(
+                !lower.contains(pattern),
+                "{filter:?}: user-facing text must not contain '{pattern}': {text}"
+            );
+        }
+        let has_adr_reference = lower.split(|c: char| !c.is_alphanumeric()).any(|token| {
+            token == "adr"
+                || (token.len() > 3
+                    && token.starts_with("adr")
+                    && token[3..].chars().all(|c| c.is_ascii_digit()))
+        });
+        assert!(
+            !has_adr_reference,
+            "{filter:?}: user-facing text must not contain ADR references: {text}"
+        );
+    }
+
     #[test]
     fn limitations_text_has_no_rust_identifiers() {
-        // limitations() は利用者向け UI にそのまま表示されるので、Rust の識別子
-        // (`FieldLossMode::Darken` 等)やバッククォートを含めない。API パラメータ名
-        // (`strength`) や実装都合の語 (`CPU`) も利用者には意味を持たないので含めない
-        // (kako-jun/sensus#189)。
         for filter in all_filter_variants() {
-            let text = filter.limitations();
-            assert!(
-                !text.contains("::") && !text.contains('`'),
-                "{filter:?}: limitations() must not contain Rust identifiers: {text}"
-            );
-            assert!(
-                !text.to_lowercase().contains("strength") && !text.contains("CPU"),
-                "{filter:?}: limitations() must not contain API parameter names or \
-                 implementation terms: {text}"
-            );
+            assert_no_internal_references(&filter, filter.limitations());
         }
     }
 
     #[test]
     fn citation_text_has_no_internal_references() {
-        // citation() は利用者向け UI にそのまま表示されるので、内部ドキュメントへの
-        // 参照 (ADR 番号やソースファイル名、`see ...` 形式の内部参照) を含めない
-        // (kako-jun/sensus#189)。書誌として自然な語を誤検出しないよう、対象は
-        // `ADR` / `.rs` / `see ` の 3 パターンに限る (現行の書誌文字列には
-        // いずれも現れない)。
         for filter in all_filter_variants() {
-            let Some(text) = filter.citation() else {
-                continue;
-            };
-            assert!(
-                !text.contains("ADR") && !text.contains(".rs") && !text.contains("see "),
-                "{filter:?}: citation() must not contain internal references: {text}"
-            );
+            if let Some(text) = filter.citation() {
+                assert_no_internal_references(&filter, text);
+            }
         }
     }
 
