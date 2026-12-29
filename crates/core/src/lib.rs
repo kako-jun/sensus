@@ -1205,40 +1205,61 @@ mod tests {
     /// ドキュメントへの参照・Rust の識別子・API パラメータ名・実装都合の語を
     /// 含めない。検査は大小区別なし (小文字化して照合)。
     ///
-    /// 対象パターン: `adr` / `.rs` / `.md` / `docs/` / `cpu` / `strength` /
-    /// `field_loss_mode` / `fieldlossmode` と、`::` / バッククォート。
+    /// 対象パターン: `adr` / `.rs` / `.md` / `docs/` / `cpu` / `gpu` /
+    /// `strength` / `field_loss_mode` と、`::` / バッククォート。
+    /// `field_loss_mode` は区切り文字 (`_` / `-` / 空白) を取り除いた形でも
+    /// 照合するので、`field-loss-mode` や `Field Loss Mode` のような別表記も
+    /// 捕捉する。
     /// 汎用の `see ` は対象にしない (書誌注記 "see also …" のような正当な用法を
     /// 誤検出するため。内部参照は `adr` / `.rs` / `.md` / `docs/` 等で捕捉する)。
+    /// その裏側として、拡張子も ADR も含まない素の参照 (例: "see light") は
+    /// この検査を素通りする。これは検査の限界として意図的に許容する。
     /// `blur` / `darken` も対象にしない ("motion blur" / "darkened" のような
     /// 利用者向けの平易な英語として正当に現れるため)。
     /// `adr` だけは語頭の出現に限る: 素朴な部分文字列照合では Hemianopia の
     /// "quadrantic" のような正当な語を誤検出するので、トークン先頭が `adr` で
-    /// ある場合 (例: `adr-0004`、`adr 0004`) だけを内部参照とみなす。
+    /// ある場合 (例: `adr-0004`、`adr 0004`、複数形の `adrs`) だけを内部参照と
+    /// みなす。
+    ///
+    /// 既知のトレードオフ (いずれも #189 の方針として許容する):
+    /// - `strength` は部分文字列照合のため、"strength of the glare" のような
+    ///   平易な英語としての正当な用法も将来弾く。API パラメータ名の混入を
+    ///   防ぐ方を優先する。
+    /// - `adr` トークンは医療略語 ADR (adverse drug reaction) と衝突しうる。
+    ///   現行の文字列にその用法はなく、内部参照の捕捉を優先する。
     fn assert_no_internal_references(filter: &Filter, text: &str) {
         assert!(
             !text.contains("::") && !text.contains('`'),
             "{filter:?}: user-facing text must not contain Rust identifiers: {text}"
         );
         let lower = text.to_lowercase();
-        for pattern in [
-            ".rs",
-            ".md",
-            "docs/",
-            "cpu",
-            "strength",
-            "field_loss_mode",
-            "fieldlossmode",
-        ] {
+        for pattern in [".rs", ".md", "docs/", "cpu", "gpu", "strength"] {
             assert!(
                 !lower.contains(pattern),
                 "{filter:?}: user-facing text must not contain '{pattern}': {text}"
             );
         }
+        // `FieldLossMode` の別表記は区切り文字を取り除いてから照合する
+        // (`field_loss_mode` / `field-loss-mode` / `field loss mode` /
+        // `fieldlossmode` のいずれも `fieldlossmode` になる)。
+        let squeezed: String = lower
+            .chars()
+            .filter(|c| !matches!(c, '_' | '-' | ' '))
+            .collect();
+        assert!(
+            !squeezed.contains("fieldlossmode"),
+            "{filter:?}: user-facing text must not contain 'FieldLossMode': {text}"
+        );
         let has_adr_reference = lower.split(|c: char| !c.is_alphanumeric()).any(|token| {
-            token == "adr"
-                || (token.len() > 3
-                    && token.starts_with("adr")
-                    && token[3..].chars().all(|c| c.is_ascii_digit()))
+            let Some(rest) = token.strip_prefix("adr") else {
+                return false;
+            };
+            rest.is_empty()
+                || rest == "s"
+                || rest.chars().all(|c| c.is_ascii_digit())
+                || (rest.len() > 1
+                    && rest.ends_with('s')
+                    && rest[..rest.len() - 1].chars().all(|c| c.is_ascii_digit()))
         });
         assert!(
             !has_adr_reference,
