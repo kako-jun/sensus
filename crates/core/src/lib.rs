@@ -1207,13 +1207,17 @@ mod tests {
     ///
     /// 対象パターン: `adr` / `.rs` / `.md` / `docs/` / `cpu` / `gpu` /
     /// `strength` / `field_loss_mode` と、`::` / バッククォート。
-    /// `field_loss_mode` は区切り文字 (`_` / `-` / 空白) を取り除いた形でも
-    /// 照合するので、`field-loss-mode` や `Field Loss Mode` のような別表記も
-    /// 捕捉する。
+    /// `field_loss_mode` は語単位で照合する: 区切り文字で分割した語の並びが
+    /// `field loss mode` である場合と、連結形 `fieldlossmode` の場合を捕捉
+    /// するので、`field-loss-mode` や `Field Loss Mode` のような別表記も
+    /// 対象になる。語単位で見るため "field loss model" のような正当な文は
+    /// 誤検出しない。
     /// 汎用の `see ` は対象にしない (書誌注記 "see also …" のような正当な用法を
     /// 誤検出するため。内部参照は `adr` / `.rs` / `.md` / `docs/` 等で捕捉する)。
     /// その裏側として、拡張子も ADR も含まない素の参照 (例: "see light") は
-    /// この検査を素通りする。これは検査の限界として意図的に許容する。
+    /// この検査を素通りする。`adrs0004` (複数形の `s` が数字の前に来る連結形)
+    /// や `field.loss.mode` (`.` 区切り) のような不自然な表記も同様に捕捉
+    /// 範囲の外にある。これらは検査の限界として意図的に許容する。
     /// `blur` / `darken` も対象にしない ("motion blur" / "darkened" のような
     /// 利用者向けの平易な英語として正当に現れるため)。
     /// `adr` だけは語頭の出現に限る: 素朴な部分文字列照合では Hemianopia の
@@ -1239,18 +1243,21 @@ mod tests {
                 "{filter:?}: user-facing text must not contain '{pattern}': {text}"
             );
         }
-        // `FieldLossMode` の別表記は区切り文字を取り除いてから照合する
-        // (`field_loss_mode` / `field-loss-mode` / `field loss mode` /
-        // `fieldlossmode` のいずれも `fieldlossmode` になる)。
-        let squeezed: String = lower
-            .chars()
-            .filter(|c| !matches!(c, '_' | '-' | ' '))
+        // `FieldLossMode` の別表記は語単位で照合する: 区切り文字で分割した
+        // 語の並び `field loss mode`、または連結形トークン `fieldlossmode`。
+        // 語の完全一致で見るので "field loss model" のような正当な文は
+        // 誤検出しない。
+        let tokens: Vec<&str> = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|token| !token.is_empty())
             .collect();
+        let has_field_loss_mode = tokens.contains(&"fieldlossmode")
+            || tokens.windows(3).any(|w| w == ["field", "loss", "mode"]);
         assert!(
-            !squeezed.contains("fieldlossmode"),
+            !has_field_loss_mode,
             "{filter:?}: user-facing text must not contain 'FieldLossMode': {text}"
         );
-        let has_adr_reference = lower.split(|c: char| !c.is_alphanumeric()).any(|token| {
+        let has_adr_reference = tokens.iter().any(|token| {
             let Some(rest) = token.strip_prefix("adr") else {
                 return false;
             };
