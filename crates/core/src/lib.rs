@@ -491,9 +491,7 @@ impl Filter {
                  Simulation of Color Vision Deficiency\", IEEE TVCG. DOI: 10.1109/TVCG.2009.113",
             ),
             // ADR-0004 が正本。ITU-R BT.709 の photopic luminance (CIE Y) 係数を使う
-            Filter::Achromatopsia => {
-                Some("ITU-R BT.709 photopic luminance (CIE Y) weights; see ADR-0004")
-            }
+            Filter::Achromatopsia => Some("ITU-R BT.709 photopic luminance (CIE Y) weights"),
             // docs/adr/matrix-provenance.md §3: Hunt-Pointer-Estévez 由来の係数だが
             // colorimetric な忠実性は主張しないビジュアライゼーション用ヒューリスティック
             // なので、出典として引用しない（でっち上げ防止）
@@ -505,7 +503,7 @@ impl Filter {
             | Filter::Presbyopia
             | Filter::Astigmatism { .. } => Some(
                 "Smith–Helmholtz relation (pupil diameter × diopter → angular \
-                     circle-of-confusion diameter approximation); see ADR-0003",
+                     circle-of-confusion diameter approximation)",
             ),
             Filter::Glaucoma { .. } => None,
             Filter::MacularDegeneration { .. } => None,
@@ -515,7 +513,7 @@ impl Filter {
             Filter::Cataract { .. } => Some(
                 "Pokorny et al. (1987), \"Aging of the human lens\", Applied Optics 26(8): \
                  1437-1440 (approximate lens-yellowing matrix; contrast/brightness loss is a \
-                 reinterpretation of VIP-Sim — see light.rs)",
+                 reinterpretation of VIP-Sim)",
             ),
             Filter::Floaters { .. } => None,
             Filter::Photophobia => None,
@@ -549,7 +547,7 @@ impl Filter {
         match self {
             Filter::Protanopia | Filter::Deuteranopia | Filter::Tritanopia => {
                 "Uses the Machado et al. (2009) average-observer model; it does not measure \
-                 any individual's cone shift, and intermediate strengths approximate anomalous \
+                 any individual's cone shift, and intermediate intensities approximate anomalous \
                  trichromacy rather than a clinically graded severity."
             }
             Filter::Achromatopsia => {
@@ -574,41 +572,41 @@ impl Filter {
             Filter::Glaucoma { .. } => {
                 "Uses an idealized static field-defect pattern (vignette or arcuate scotoma); \
                  real glaucomatous field loss is irregular and progresses gradually over years, \
-                 which a single still-image strength cannot convey. When the lost field is \
-                 rendered as a dark void, this overstates the effect compared to how the \
+                 which a single still image cannot convey. The lost field is shown as a \
+                 dark void by default, which overstates the effect compared to how the \
                  brain fills in missing regions; real experience is usually closer to a \
                  blurred, faded, or unnoticed region."
             }
             Filter::MacularDegeneration { .. } => {
                 "Models the central scotoma as a smooth radial gradient; real AMD scotomas are \
                  often patchy and irregular, and this filter does not include the distortion \
-                 covered separately by the metamorphopsia filter. When the scotoma is \
-                 rendered as a dark void, this overstates the effect compared to how the \
-                 brain fills in missing central vision; real experience is usually closer \
-                 to a blurred, faded, or unnoticed region."
+                 covered separately by the metamorphopsia filter. The scotoma is shown \
+                 as a dark void by default, which overstates the effect compared to how \
+                 the brain fills in missing central vision; real experience is usually \
+                 closer to a blurred, faded, or unnoticed region."
             }
             Filter::Hemianopia { .. } => {
                 "Splits the field at the image's horizontal centre rather than at the viewer's \
                  point of fixation, with a fixed soft edge; real field cuts may be incomplete, \
-                 quadrantic, or macular-sparing. When the lost half is rendered as a dark \
-                 void, this overstates the effect compared to how the brain fills in a \
-                 missing hemifield; real experience is usually closer to a blurred, faded, \
-                 or unnoticed region."
+                 quadrantic, or macular-sparing. The lost half is shown as a dark void by \
+                 default, which overstates the effect compared to how the brain fills in \
+                 a missing hemifield; real experience is usually closer to a blurred, \
+                 faded, or unnoticed region."
             }
             Filter::TunnelVision { .. } => {
                 "Represents a static snapshot of a condition that usually develops gradually \
-                 over years and is often worse in low light, neither of which a single strength \
-                 value on a still image can show. The strength setting simultaneously \
-                 controls both the remaining field radius and how strongly the lost \
-                 periphery is affected (darkened or blurred), so it cannot vary the two \
-                 independently. When the lost periphery \
-                 is rendered as a dark void, this overstates the effect compared to how the \
-                 brain fills in missing peripheral vision; real experience is usually closer \
-                 to a blurred, faded, or unnoticed region."
+                 over years and is often worse in low light, neither of which a single still \
+                 image can show. A single intensity setting simultaneously controls both \
+                 the remaining field radius and how strongly the lost periphery is \
+                 darkened, so it cannot vary the two independently. The lost periphery \
+                 is shown as a dark void by default, which overstates the effect compared \
+                 to how the brain fills in missing peripheral vision; real experience is \
+                 usually closer to a blurred, faded, or unnoticed region."
             }
             Filter::Cataract { .. } => {
-                "Combines lens-yellowing and scatter glare into one strength axis; does not \
-                 distinguish nuclear, cortical, and posterior subcapsular cataract subtypes, \
+                "Combines lens-yellowing and scatter glare into a single intensity \
+                 scale; does not distinguish nuclear, cortical, and posterior subcapsular \
+                 cataract subtypes, \
                  which look visually different."
             }
             Filter::Floaters { .. } => {
@@ -628,13 +626,13 @@ impl Filter {
                  night blindness involves."
             }
             Filter::BppvRotation => {
-                "Shows a continuous periodic rotation (or one representative phase on the CPU \
-                 still-image path); real BPPV attacks are brief (under a minute), triggered by \
+                "Shows a continuous periodic rotation (or one representative phase in a \
+                 still image); real BPPV attacks are brief (under a minute), triggered by \
                  specific head positions, and accompanied by nystagmus."
             }
             Filter::Vertigo => {
-                "Shows a continuous periodic rotation (or one representative phase on the CPU \
-                 still-image path); real vertigo is a felt sensation of motion, often \
+                "Shows a continuous periodic rotation (or one representative phase in a \
+                 still image); real vertigo is a felt sensation of motion, often \
                  accompanied by nausea, that this animation only approximates visually."
             }
             Filter::VestibularNeuritis => {
@@ -680,7 +678,7 @@ impl Filter {
             Filter::Teichopsia => {
                 "Draws a stylized expanding zigzag arc; real fortification-spectrum patterns \
                  vary in shape between individuals and evolve over 20-30 minutes, which a single \
-                 strength value on a still image cannot show."
+                 still image cannot show."
             }
             Filter::FlickeringStars { .. } => {
                 "Draws randomly distributed static points of light; does not reproduce the \
@@ -1202,16 +1200,100 @@ mod tests {
         }
     }
 
-    #[test]
-    fn limitations_text_has_no_rust_identifiers() {
-        // limitations() は利用者向け UI にそのまま表示されるので、Rust の識別子
-        // (`FieldLossMode::Darken` 等)やバッククォートを含めない。
-        for filter in all_filter_variants() {
-            let text = filter.limitations();
+    /// citation() / limitations() 共通の内部参照検査 (kako-jun/sensus#189、PR #198
+    /// レビューで共通化)。どちらも利用者向け UI にそのまま表示されるので、内部
+    /// ドキュメントへの参照・Rust の識別子・API パラメータ名・実装都合の語を
+    /// 含めない。検査は大小区別なし (小文字化して照合)。
+    ///
+    /// 対象パターン: `adr` / `.rs` / `.md` / `docs/` / `cpu` / `gpu` /
+    /// `strength` / `field_loss_mode` と、`::` / バッククォート。
+    /// `field_loss_mode` は語単位で照合する: 区切り文字で分割した語の並びが
+    /// `field loss mode` である場合と、連結形 `fieldlossmode` の場合を捕捉
+    /// するので、`field-loss-mode` や `Field Loss Mode` のような別表記も
+    /// 対象になる。語単位で見るため "field loss model" のような正当な文は
+    /// 誤検出しない。
+    /// 汎用の `see ` は対象にしない (書誌注記 "see also …" のような正当な用法を
+    /// 誤検出するため。内部参照は `adr` / `.rs` / `.md` / `docs/` 等で捕捉する)。
+    /// その裏側として、拡張子も ADR も含まない素の参照 (例: "see light") は
+    /// この検査を素通りする。`adrs0004` (複数形の `s` が数字の前に来る連結形)、
+    /// `A.D.R. 0004` (`.` で1文字ずつ区切る形。トークンが `a` / `d` / `r` に
+    /// 分解される)、`fieldloss_mode` のような連結と区切りの混合形も同様に
+    /// 捕捉範囲の外にある。これらは検査の限界として意図的に許容する。なお
+    /// 区切り文字は英数字以外すべてが対象なので、`field.loss.mode` のような
+    /// `.` 区切りも語に分割されて捕捉される。
+    /// また、API パラメータ名は `strength` のみが対象で、それ以外のパラメータ
+    /// 名 (例: `cell_size`) や、`::` を伴わない単独の型名は対象外とする
+    /// (必要になったら対象パターンの列挙に追加する)。
+    /// `blur` / `darken` も対象にしない ("motion blur" / "darkened" のような
+    /// 利用者向けの平易な英語として正当に現れるため)。
+    /// `adr` だけは語頭の出現に限る: 素朴な部分文字列照合では Hemianopia の
+    /// "quadrantic" のような正当な語を誤検出するので、トークン先頭が `adr` で、
+    /// 残りが空・数字のみ・`s`・数字+`s` のいずれかの場合 (例: `adr-0004`、
+    /// `adr 0004`、複数形の `adrs`、連結形の `adr0004`) だけを内部参照と
+    /// みなす。`adrenergic` のような `adr` で始まる通常の語は対象外。
+    ///
+    /// 既知のトレードオフ (いずれも #189 の方針として許容する):
+    /// - `strength` は部分文字列照合のため、"strength of the glare" のような
+    ///   平易な英語としての正当な用法も将来弾く。API パラメータ名の混入を
+    ///   防ぐ方を優先する。
+    /// - `adr` トークンは医療略語 ADR (adverse drug reaction) と衝突しうる。
+    ///   現行の文字列にその用法はなく、内部参照の捕捉を優先する。
+    fn assert_no_internal_references(filter: &Filter, text: &str) {
+        assert!(
+            !text.contains("::") && !text.contains('`'),
+            "{filter:?}: user-facing text must not contain Rust identifiers: {text}"
+        );
+        let lower = text.to_lowercase();
+        for pattern in [".rs", ".md", "docs/", "cpu", "gpu", "strength"] {
             assert!(
-                !text.contains("::") && !text.contains('`'),
-                "{filter:?}: limitations() must not contain Rust identifiers: {text}"
+                !lower.contains(pattern),
+                "{filter:?}: user-facing text must not contain '{pattern}': {text}"
             );
+        }
+        // `FieldLossMode` の別表記は語単位で照合する: 区切り文字で分割した
+        // 語の並び `field loss mode`、または連結形トークン `fieldlossmode`。
+        // 語の完全一致で見るので "field loss model" のような正当な文は
+        // 誤検出しない。
+        let tokens: Vec<&str> = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .collect();
+        let has_field_loss_mode = tokens.contains(&"fieldlossmode")
+            || tokens.windows(3).any(|w| w == ["field", "loss", "mode"]);
+        assert!(
+            !has_field_loss_mode,
+            "{filter:?}: user-facing text must not contain 'FieldLossMode': {text}"
+        );
+        let has_adr_reference = tokens.iter().any(|token| {
+            let Some(rest) = token.strip_prefix("adr") else {
+                return false;
+            };
+            rest.is_empty()
+                || rest == "s"
+                || rest.chars().all(|c| c.is_ascii_digit())
+                || (rest.len() > 1
+                    && rest.ends_with('s')
+                    && rest[..rest.len() - 1].chars().all(|c| c.is_ascii_digit()))
+        });
+        assert!(
+            !has_adr_reference,
+            "{filter:?}: user-facing text must not contain ADR references: {text}"
+        );
+    }
+
+    #[test]
+    fn limitations_text_has_no_internal_references() {
+        for filter in all_filter_variants() {
+            assert_no_internal_references(&filter, filter.limitations());
+        }
+    }
+
+    #[test]
+    fn citation_text_has_no_internal_references() {
+        for filter in all_filter_variants() {
+            if let Some(text) = filter.citation() {
+                assert_no_internal_references(&filter, text);
+            }
         }
     }
 
