@@ -559,7 +559,7 @@ impl Filter {
             | Filter::Hyperopia
             | Filter::Presbyopia
             | Filter::Astigmatism { .. } => {
-                Some("Smith–Helmholtz の関係式（瞳孔径 × 度数 → 錯乱円直径の角度近似）")
+                Some("Smith–Helmholtz の関係式（瞳孔径 × 屈折度（ジオプトリー） → 錯乱円直径の角度近似）")
             }
             Filter::Glaucoma { .. } => None,
             Filter::MacularDegeneration { .. } => None,
@@ -822,7 +822,7 @@ impl Filter {
                 "画像全体を均一にピクセル化しています。実際の状態によっては偏心度によって変わる（たとえば周辺ほど悪い）視力低下は再現していません。"
             }
             Filter::Teichopsia => {
-                "様式化された、拡大するジグザグの弧を描いています。実際の閃輝暗点のパターンは形が個人ごとに異なり、20〜30分かけて変化していくため、1枚の静止画の単一の強さでは示せません。"
+                "様式化された、拡大するジグザグの弧を描いています。実際の閃輝暗点のパターンは形が個人ごとに異なり、20〜30分かけて変化していくため、1枚の静止画では示せません。"
             }
             Filter::FlickeringStars { .. } => {
                 "ランダムに分布した静的な光点を描いています。実際の光視症の明滅・きらめきのタイミングも、閃光が実際に現れる視野内の位置も再現していません。"
@@ -1481,7 +1481,10 @@ mod tests {
     }
 
     /// kako-jun/sensus#188: `citation_ja()` の有無は英語版と一致し、書誌情報
-    /// （著者・年・DOI）は原文のまま保持される。
+    /// （著者・年・論文タイトル・誌名・ページ・DOI）は原文のまま保持される。
+    /// 書誌情報のみで説明文を持たない Machado 群を除く全 `Some` 群は、説明文が
+    /// 日本語化されていること（日本語文字を含むこと）と、書誌要素が逐語で
+    /// 残っていることの両方を検査する。
     #[test]
     fn citation_ja_is_paired_with_english_for_every_filter() {
         for filter in all_filter_variants() {
@@ -1494,6 +1497,54 @@ mod tests {
                 assert!(
                     !ja.is_empty(),
                     "{filter:?}: citation_ja() must not be empty"
+                );
+            }
+        }
+        // Machado 群は書誌情報のみで説明文が無いため英語版と同一文字列が正しく、
+        // 日本語化の検査から除く。それ以外の `Some` 群は全て、(1) 日本語文字を
+        // 含むこと、(2) 書誌要素を逐語で含むこと、を満たさなければならない。
+        // 新しい出典が増えたら、ここの書誌要素テーブルにも追加すること
+        // （テーブルに無い `Some` 群は `expected` が空になり検査で落ちる）。
+        for filter in all_filter_variants() {
+            if matches!(
+                filter,
+                Filter::Protanopia | Filter::Deuteranopia | Filter::Tritanopia
+            ) {
+                continue;
+            }
+            let Some(ja) = filter.citation_ja() else {
+                continue;
+            };
+            assert!(
+                ja.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c)),
+                "{filter:?}: citation_ja() must contain Japanese text: {ja}"
+            );
+            let expected: &[&str] = match filter {
+                Filter::Achromatopsia => &["ITU-R BT.709", "CIE Y"],
+                Filter::Myopia
+                | Filter::Hyperopia
+                | Filter::Presbyopia
+                | Filter::Astigmatism { .. } => &["Smith–Helmholtz"],
+                Filter::Cataract { .. } => &[
+                    "Pokorny et al. (1987)",
+                    "\"Aging of the human lens\"",
+                    "Applied Optics 26(8): 1437-1440",
+                ],
+                Filter::NightBlindness => &[
+                    "Vos (1978)",
+                    "\"Colorimetric and photometric properties of a 2° fundamental observer\"",
+                    "Color Research & Application 3(3): 125-128",
+                ],
+                _ => &[],
+            };
+            assert!(
+                !expected.is_empty(),
+                "{filter:?}: citation_ja() has no verbatim bibliographic expectations in this test"
+            );
+            for needle in expected {
+                assert!(
+                    ja.contains(needle),
+                    "{filter:?}: citation_ja() must keep {needle:?} verbatim: {ja}"
                 );
             }
         }
