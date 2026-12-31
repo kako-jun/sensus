@@ -1482,7 +1482,8 @@ mod tests {
 
     /// kako-jun/sensus#188: `citation_ja()` の有無は英語版と一致し、書誌情報
     /// （著者・年・論文タイトル・誌名・ページ・DOI）は原文のまま保持される。
-    /// 書誌情報のみで説明文を持たない Machado 群を除く全 `Some` 群は、説明文が
+    /// 書誌情報のみで説明文を持たない Machado 群は、英語版との文字列一致で
+    /// 書誌全体の逐語保持を検査する。それ以外の全 `Some` 群は、説明文が
     /// 日本語化されていること（日本語文字を含むこと）と、書誌要素が逐語で
     /// 残っていることの両方を検査する。
     #[test]
@@ -1548,14 +1549,16 @@ mod tests {
                 );
             }
         }
-        // DOI は書誌情報なので日本語版でも原文のまま。
-        assert!(
-            Filter::Protanopia
-                .citation_ja()
-                .unwrap()
-                .contains("10.1109/TVCG.2009.113"),
-            "citation_ja() must keep the DOI verbatim"
-        );
+        // Machado 群は書誌情報のみで説明文が無いため、日本語版は英語版と
+        // 完全一致し、著者・年・論文タイトル・誌名・DOI を含む書誌全体が
+        // 原文のまま保持される。
+        for filter in [Filter::Protanopia, Filter::Deuteranopia, Filter::Tritanopia] {
+            assert_eq!(
+                filter.citation_ja(),
+                filter.citation(),
+                "{filter:?}: citation_ja() must keep the Machado citation verbatim"
+            );
+        }
         // 説明文を持つ出典は日本語化され、英語版と異なる文字列になる。
         assert_ne!(
             Filter::Achromatopsia.citation_ja(),
