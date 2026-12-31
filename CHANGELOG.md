@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **feat: `Filter::limitations_ja()` / `Filter::citation_ja()` — Japanese counterparts of `limitations()` / `citation()` (kako-jun/sensus#188)**: Japanese UIs (universal-experience) previously had to show the English `limitations()` text as-is, because translating medical wording on the consumer side could introduce misinformation. sensus now provides the Japanese text itself for all 30 `Filter` variants, translated without weakening the medical caveats. `citation_ja()` is `Some` exactly when `citation()` is; the bibliographic data (authors, year, journal, DOI) stays verbatim and only the explanatory text is Japanese. The existing English APIs are unchanged. Tests pin the pairing (non-empty Japanese text for every variant, `citation_ja()` presence matching `citation()`, DOI kept verbatim) and run the same no-internal-references check over the Japanese strings.
+
 ### Fixed
 
 - **fix: `Filter::citation()` / `Filter::limitations()` の利用者向け文字列から内部参照と API パラメータ名を除去 (#189)**: `citation()` の Achromatopsia / Myopia / Hyperopia / Presbyopia / Astigmatism から `see ADR-0003` / `see ADR-0004` を、Cataract から `see light.rs` を除去した（出典の書誌情報自体は保持）。`limitations()` では API パラメータ名 `strength` を利用者向けの語（intensity 等）に置換し、BppvRotation / Vertigo の `CPU still-image path` という実装都合の表現を `in a still image` に改めた。視野欠損4フィルタ（Glaucoma / MacularDegeneration / Hemianopia / TunnelVision）の暗転に関する文も、条件文（「暗い void として描かれた場合」）から既定の挙動を先に述べる形（「既定では暗い void として表示される」）に書き換え、TunnelVision は既定どおり darkened 側の記述に寄せた。回帰テストを追加し、`citation()` / `limitations()` の全文字列に内部参照パターン（`.rs` / `.md` / `docs/` / `cpu` / `gpu` / `strength`、語単位の照合による `field loss mode` / `fieldlossmode`）や `::` / バッククォートが含まれないことを共通検査で固定した（`adr` は "quadrantic" のような正当な語を誤検出しないよう、トークン先頭が `adr` で残りが空・数字・`s`・数字+`s` の場合だけを対象とする照合）。

@@ -227,7 +227,8 @@ pub fn apply(
 /// 典型的な強度・出典・このシミュレーションで表現できないこと」を取得できるように
 /// する API（[`urgency`](Self::urgency) / [`urgency_escalation`](Self::urgency_escalation) /
 /// [`recommended_strength`](Self::recommended_strength) / [`citation`](Self::citation) /
-/// [`limitations`](Self::limitations)）。値は payload（`axis_deg` 等）ではなく
+/// [`limitations`](Self::limitations) / [`citation_ja`](Self::citation_ja) /
+/// [`limitations_ja`](Self::limitations_ja)）。値は payload（`axis_deg` 等）ではなく
 /// **バリアント種別だけ** で決まる（同じ `Filter::Astigmatism { axis_deg }` なら
 /// 軸角度によらず同じメタデータを返す）。
 ///
@@ -539,10 +540,63 @@ impl Filter {
         }
     }
 
+    /// [`citation`](Self::citation) の日本語版（kako-jun/sensus#188）。
+    ///
+    /// 書誌情報（著者・年・論文タイトル・誌名・DOI）は原文のまま保持し、説明文の
+    /// 部分（括弧内の補足など）だけを日本語にする。出典が無ければ英語版と同じく
+    /// `None` を返し、英語版が `Some` のフィルタでは必ず `Some` を返す
+    /// （`citation_ja` の有無が英語版と一致することはテストで保証する）。
+    pub fn citation_ja(&self) -> Option<&'static str> {
+        match self {
+            // 書誌情報のみで説明文が無いため、英語版と同一の文字列を返す
+            Filter::Protanopia | Filter::Deuteranopia | Filter::Tritanopia => Some(
+                "Machado, Oliveira & Fernandes (2009), \"A Physiologically-based Model for \
+                 Simulation of Color Vision Deficiency\", IEEE TVCG. DOI: 10.1109/TVCG.2009.113",
+            ),
+            Filter::Achromatopsia => Some("ITU-R BT.709 明所視輝度（CIE Y）の重み"),
+            Filter::Tetrachromacy => None,
+            Filter::Myopia
+            | Filter::Hyperopia
+            | Filter::Presbyopia
+            | Filter::Astigmatism { .. } => {
+                Some("Smith–Helmholtz の関係式（瞳孔径 × 度数 → 錯乱円直径の角度近似）")
+            }
+            Filter::Glaucoma { .. } => None,
+            Filter::MacularDegeneration { .. } => None,
+            Filter::Hemianopia { .. } => None,
+            Filter::TunnelVision { .. } => None,
+            Filter::Cataract { .. } => Some(
+                "Pokorny et al. (1987), \"Aging of the human lens\", Applied Optics 26(8): \
+                 1437-1440（水晶体黄変行列の近似。コントラスト・明るさの低下は VIP-Sim の再解釈）",
+            ),
+            Filter::Floaters { .. } => None,
+            Filter::Photophobia => None,
+            Filter::NightBlindness => Some(
+                "Vos (1978), \"Colorimetric and photometric properties of a 2° fundamental \
+                 observer\", Color Research & Application 3(3): 125-128（暗所視輝度の重み）",
+            ),
+            Filter::BppvRotation => None,
+            Filter::Vertigo => None,
+            Filter::VestibularNeuritis => None,
+            Filter::Diplopia { .. } => None,
+            Filter::Nystagmus { .. } => None,
+            Filter::Starbursts { .. } => None,
+            Filter::EyeStrain => None,
+            Filter::DryEye => None,
+            Filter::Metamorphopsia { .. } => None,
+            Filter::ContrastSensitivity => None,
+            Filter::DetailLoss { .. } => None,
+            Filter::Teichopsia => None,
+            Filter::FlickeringStars { .. } => None,
+        }
+    }
+
     /// このシミュレーションで表現できないことの簡潔な説明（英語 1〜2 文）。
     ///
-    /// i18n は消費側の責務なので、キーではなく英文そのものを返す（Issue #182 提案の
-    /// 「キーまたは英文」のうち英文を採用: 消費側は必要なら自前で翻訳・要約する）。
+    /// キーではなく英文そのものを返す（Issue #182 提案の「キーまたは英文」のうち
+    /// 英文を採用）。日本語版は [`limitations_ja`](Self::limitations_ja) が対で提供
+    /// する（kako-jun/sensus#188: 医学的な文言を消費側が訳すと誤情報になりうるため、
+    /// 日本語訳は sensus 側で用意する）。
     pub fn limitations(&self) -> &'static str {
         match self {
             Filter::Protanopia | Filter::Deuteranopia | Filter::Tritanopia => {
@@ -684,6 +738,94 @@ impl Filter {
                 "Draws randomly distributed static points of light; does not reproduce the \
                  flickering/scintillating timing of real photopsia, nor the visual-field \
                  location the flashes would actually occupy."
+            }
+        }
+    }
+    /// [`limitations`](Self::limitations) の日本語版（kako-jun/sensus#188）。
+    ///
+    /// 英語版と内容が対になるよう、医学的な限定・注意のニュアンスを弱めずに訳した
+    /// もの。全バリアントで空でない文字列を返し、英語版との対応はテストで保証する。
+    /// 利用者向け UI にそのまま表示されるため、英語版と同じく Rust の識別子や
+    /// 内部参照は含めない。
+    pub fn limitations_ja(&self) -> &'static str {
+        match self {
+            Filter::Protanopia | Filter::Deuteranopia | Filter::Tritanopia => {
+                "Machado et al. (2009) の平均観察者モデルを使用しています。個人ごとの錐体のずれを測定するものではなく、中間の強さは異常三色覚の近似であり、臨床的に段階付けされた重症度ではありません。"
+            }
+            Filter::Achromatopsia => {
+                "桿体の分光感度ではなく明所視の重みを用いて、色を単一の無彩色軸に落としています。実際の全色盲に通常伴う羞明・眼振・視力低下は再現していません。"
+            }
+            Filter::Tetrachromacy => {
+                "「4種類目の錐体があればこれらの色を弁別できるかもしれない」というヒューリスティックな可視化であり、四色型色覚の知覚を色度的に正確にシミュレーションするものではありません（機能する4種類目の錐体応答について、検証されたモデルは存在しません）。"
+            }
+            Filter::Myopia | Filter::Hyperopia | Filter::Presbyopia => {
+                "画像全体に単一で均一なぼけ半径を適用しています。実際の屈折によるぼけは対象物ごとの距離によって変わりますが、平面的な画像にはそれを表す奥行き情報がありません。"
+            }
+            Filter::Astigmatism { .. } => {
+                "円柱誤差（乱視）だけを単独でシミュレーションしています。同時に生じることが多い球面誤差（近視・遠視）は含まれておらず、別途合成する必要があります。"
+            }
+            Filter::Glaucoma { .. } => {
+                "理想化された静的な視野欠損パターン（周辺減光または弓状暗点）を用いています。実際の緑内障の視野欠損は不規則で、年月をかけて徐々に進行するため、1枚の静止画では伝えきれません。欠損した視野は既定では暗い空白として表示されますが、これは脳が欠けた領域を補う実際の見え方と比べて効果を過大に見せます。実際の体験は通常、ぼやけて色あせた領域、あるいは気づかない領域に近いものです。"
+            }
+            Filter::MacularDegeneration { .. } => {
+                "中心暗点を滑らかな放射状グラデーションとしてモデル化しています。実際の加齢黄斑変性の暗点はしばしば斑状で不規則であり、このフィルタには変視症フィルタが別途扱う歪みは含まれていません。暗点は既定では暗い空白として表示されますが、これは脳が欠けた中心視野を補う実際の見え方と比べて効果を過大に見せます。実際の体験は通常、ぼやけて色あせた領域、あるいは気づかない領域に近いものです。"
+            }
+            Filter::Hemianopia { .. } => {
+                "視野を見る人の注視点ではなく画像の水平方向の中央で分割し、境界は固定された柔らかな縁になっています。実際の視野欠損は不完全な場合、四分盲の場合、黄斑回避がある場合があります。失われた半分は既定では暗い空白として表示されますが、これは脳が欠けた半視野を補う実際の見え方と比べて効果を過大に見せます。実際の体験は通常、ぼやけて色あせた領域、あるいは気づかない領域に近いものです。"
+            }
+            Filter::TunnelVision { .. } => {
+                "通常は年月をかけて徐々に進行し、暗い場所で悪化することが多い状態の、静的な一場面を表しています。そのどちらも1枚の静止画では示せません。単一の強さ設定が、残る視野の半径と、失われた周辺が暗くなる強さの両方を同時に決めるため、この2つを独立に変えることはできません。失われた周辺は既定では暗い空白として表示されますが、これは脳が欠けた周辺視野を補う実際の見え方と比べて効果を過大に見せます。実際の体験は通常、ぼやけて色あせた領域、あるいは気づかない領域に近いものです。"
+            }
+            Filter::Cataract { .. } => {
+                "水晶体の黄変と散乱によるグレアを単一の強さの尺度にまとめています。見え方がそれぞれ異なる核白内障・皮質白内障・後嚢下白内障の区別はしていません。"
+            }
+            Filter::Floaters { .. } => {
+                "固定された統計分布から、合成した円形・糸状の形を描いています。個人ごとの実際の飛蚊の形は再現しておらず、警告サインとなる突然の閃光や後部硝子体剥離の文脈も再現していません。"
+            }
+            Filter::Photophobia => {
+                "ハイライトを明るくし、にじませるだけです。臨床的に意味のある羞明にしばしば伴う眼の痛みや頭痛は再現していません。"
+            }
+            Filter::NightBlindness => {
+                "健康な暗所視における、明所視から暗所視への輝度の移行と彩度の低下（プルキンエ移行）を近似するもので、桿体機能の喪失ではありません。実際の夜盲に伴う視力低下や暗順応時間の延長は再現していません。"
+            }
+            Filter::BppvRotation => {
+                "連続した周期的な回転（静止画ではその代表的な1つの位相）を表示しています。実際の良性発作性頭位めまい症の発作は短く（1分未満）、特定の頭位で誘発され、眼振を伴います。"
+            }
+            Filter::Vertigo => {
+                "連続した周期的な回転（静止画ではその代表的な1つの位相）を表示しています。実際のめまいは吐き気を伴うことも多い運動の感覚であり、このアニメーションは視覚的に近似するだけです。"
+            }
+            Filter::VestibularNeuritis => {
+                "視覚的な揺れを水平方向のずれと動きぼけで近似しています。随伴する吐き気・嘔吐・歩行のふらつきは再現していません。"
+            }
+            Filter::Diplopia { .. } => {
+                "画面全体に固定されたゴーストのずれを描いています。実際の複視は視線の方向や距離によって変わり、このフィルタは単眼複視と両眼複視を区別しません。"
+            }
+            Filter::Nystagmus { .. } => {
+                "静止画上で方向性のあるぼけにより、不随意な眼球運動を近似しています。実際の衝動性・振子性の波形や、それに伴う動揺視のタイミングは再現していません。"
+            }
+            Filter::Starbursts { .. } => {
+                "明るいハイライトから様式化された光条を描いています。光条の本数・長さ・色分散は設計上のパラメータであり、個人ごとの光学収差に合わせたものではありません。"
+            }
+            Filter::EyeStrain => {
+                "眼精疲労を、軽いコントラスト低下・周辺減光・ぼけとして近似しています。随伴する眼の痛み・頭痛、時間経過に伴うピント調節の困難は再現していません。"
+            }
+            Filter::DryEye => {
+                "ドライアイを視覚的効果としてのみ近似しています。主な症状である、砂が入ったような異物感・しみる感覚・変動するピントは再現していません。"
+            }
+            Filter::Metamorphopsia { .. } => {
+                "決定論的な格子ノイズによる変位場を用いています。実際のアムスラーグリッドで見られるような変視症の歪みパターンは患者ごとの網膜病変に固有であり、個々の症例に合わせたものではありません。"
+            }
+            Filter::ContrastSensitivity => {
+                "知覚的な中点ではなく、線形空間における固定された数学的中点を中心にコントラストを圧縮しています。空間周波数に依存するコントラスト感度の低下は再現していません。"
+            }
+            Filter::DetailLoss { .. } => {
+                "画像全体を均一にピクセル化しています。実際の状態によっては偏心度によって変わる（たとえば周辺ほど悪い）視力低下は再現していません。"
+            }
+            Filter::Teichopsia => {
+                "様式化された、拡大するジグザグの弧を描いています。実際の閃輝暗点のパターンは形が個人ごとに異なり、20〜30分かけて変化していくため、1枚の静止画の単一の強さでは示せません。"
+            }
+            Filter::FlickeringStars { .. } => {
+                "ランダムに分布した静的な光点を描いています。実際の光視症の明滅・きらめきのタイミングも、閃光が実際に現れる視野内の位置も再現していません。"
             }
         }
     }
@@ -1193,9 +1335,14 @@ mod tests {
             let _ = filter.urgency();
             let _ = filter.urgency_escalation();
             let _ = filter.citation();
+            let _ = filter.citation_ja();
             assert!(
                 !filter.limitations().is_empty(),
                 "{filter:?}: limitations() must not be empty"
+            );
+            assert!(
+                !filter.limitations_ja().is_empty(),
+                "{filter:?}: limitations_ja() must not be empty"
             );
         }
     }
@@ -1295,6 +1442,78 @@ mod tests {
                 assert_no_internal_references(&filter, text);
             }
         }
+    }
+
+    #[test]
+    fn limitations_ja_text_has_no_internal_references() {
+        // 日本語版も利用者向け UI にそのまま表示されるので、英語版と同じ検査を通す。
+        for filter in all_filter_variants() {
+            assert_no_internal_references(&filter, filter.limitations_ja());
+        }
+    }
+
+    #[test]
+    fn citation_ja_text_has_no_internal_references() {
+        for filter in all_filter_variants() {
+            if let Some(text) = filter.citation_ja() {
+                assert_no_internal_references(&filter, text);
+            }
+        }
+    }
+
+    /// kako-jun/sensus#188: 日本語版が全フィルタで英語版と対になっていること。
+    /// `limitations_ja()` は全バリアントで日本語を含む非空文字列を返し、英語版と
+    /// 同一文字列にはならない（未訳のまま英語を返していないことの検査）。
+    #[test]
+    fn limitations_ja_is_paired_with_english_for_every_filter() {
+        for filter in all_filter_variants() {
+            let ja = filter.limitations_ja();
+            assert!(
+                ja.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c)),
+                "{filter:?}: limitations_ja() must contain Japanese text: {ja}"
+            );
+            assert_ne!(
+                ja,
+                filter.limitations(),
+                "{filter:?}: limitations_ja() must not be the English text"
+            );
+        }
+    }
+
+    /// kako-jun/sensus#188: `citation_ja()` の有無は英語版と一致し、書誌情報
+    /// （著者・年・DOI）は原文のまま保持される。
+    #[test]
+    fn citation_ja_is_paired_with_english_for_every_filter() {
+        for filter in all_filter_variants() {
+            assert_eq!(
+                filter.citation_ja().is_some(),
+                filter.citation().is_some(),
+                "{filter:?}: citation_ja() presence must match citation()"
+            );
+            if let Some(ja) = filter.citation_ja() {
+                assert!(
+                    !ja.is_empty(),
+                    "{filter:?}: citation_ja() must not be empty"
+                );
+            }
+        }
+        // DOI は書誌情報なので日本語版でも原文のまま。
+        assert!(
+            Filter::Protanopia
+                .citation_ja()
+                .unwrap()
+                .contains("10.1109/TVCG.2009.113"),
+            "citation_ja() must keep the DOI verbatim"
+        );
+        // 説明文を持つ出典は日本語化され、英語版と異なる文字列になる。
+        assert_ne!(
+            Filter::Achromatopsia.citation_ja(),
+            Filter::Achromatopsia.citation()
+        );
+        assert_ne!(
+            Filter::NightBlindness.citation_ja(),
+            Filter::NightBlindness.citation()
+        );
     }
 
     #[test]

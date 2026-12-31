@@ -224,6 +224,8 @@ fn describe(filter: Filter, hearing_filter: HearingFilter) {
     let _typical    = filter.recommended_strength();   // typical severity, in (0.0, 1.0]
     let _source     = filter.citation();                // Option<&'static str>, None if undocumented
     let _caveat     = filter.limitations();             // what this simulation can't show
+    let _source_ja  = filter.citation_ja();             // Japanese citation(): bibliographic data unchanged
+    let _caveat_ja  = filter.limitations_ja();          // Japanese limitations()
 
     let _h_urgency    = hearing_filter.urgency();
     let _h_escalation = hearing_filter.urgency_escalation();
@@ -250,6 +252,11 @@ hearing-loss family has two steps: a sudden drop, especially in one ear, is
 `EarlyConsultation`); other filters return `&[]`. See `docs/overview.md`
 "Medical notes" for the source table, and each filter's doc comment /
 `docs/adr/matrix-provenance.md` for the citations `citation()` returns.
+`limitations_ja()` / `citation_ja()` are the Japanese counterparts of
+`limitations()` / `citation()`, provided by sensus itself so Japanese UIs do
+not have to translate medical wording on the consumer side (#188); in
+`citation_ja()` the bibliographic data (authors, year, DOI) stays verbatim
+and only the explanatory text is Japanese.
 **None of this metadata has had medical review** — see the `impl Filter` doc
 comment in the API docs.
 
