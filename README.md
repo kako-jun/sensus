@@ -1,5 +1,10 @@
 # sensus
 
+<p>
+  <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-8fe21b48&format=image&theme=github" alt="Visitors" align="middle"></a>
+  <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-8fe21b48&format=image" alt="Welcome" align="middle"></a>
+</p>
+
 **Sensory perception simulation for images and audio** — apply color
 blindness, low vision, visual field defects, and hearing loss filters to
 ordinary photos and audio buffers. Built as a Rust crate so it can power
