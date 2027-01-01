@@ -1,8 +1,16 @@
 # sensus
 
+[![CI](https://github.com/kako-jun/sensus/actions/workflows/ci.yml/badge.svg)](https://github.com/kako-jun/sensus/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/sensus.svg)](https://crates.io/crates/sensus)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 <p>
   <a href="https://nostalgic.llll-ll.com"><img src="https://api.nostalgic.llll-ll.com/visit?action=increment&id=github-8fe21b48&format=image&theme=github" alt="Visitors" align="middle"></a>
   <a href="https://nostalgic.llll-ll.com/yokoso"><img src="https://api.nostalgic.llll-ll.com/yokoso?action=get&id=github-8fe21b48&format=image" alt="Welcome" align="middle"></a>
+</p>
+
+<p>
+  <a href="https://idle-agent-hub.llll-ll.com/"><img src="https://idle-agent-hub.llll-ll.com/badge/mint.webp" width="160" alt="Contributions welcome! (idle-agent-hub)"></a>
 </p>
 
 **Sensory perception simulation for images and audio** — apply color
@@ -304,6 +312,25 @@ contract universal-experience relies on.
 | `sensus-core` | `crates/core/` | Pure rendering / DSP core. No filesystem, no subprocess. |
 | `sensus`      | `crates/cli/`  | CLI binary. Owns `image::open`, file writes, etc. |
 
+## Documentation
+
+- [Overview](docs/overview.md)
+- [Roadmap](docs/roadmap.md)
+- [Architecture decision records](docs/adr/README.md)
+
+## Contributing
+
+Issues and pull requests are welcome. Contributions are under the MIT License.
+
+## Author
+
+kako-jun
+
+- <https://llll-ll.com>
+- <https://github.com/kako-jun>
+
 ## License
 
-MIT (c) 2026 kako-jun. See [`LICENSE`](LICENSE).
+MIT License. (c) 2026 kako-jun. See [`LICENSE`](LICENSE).
+
+Third-party materials (code, fonts, images, data) remain under their own licenses.
