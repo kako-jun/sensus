@@ -214,7 +214,9 @@ pub struct DetailLossUniforms {
 ///
 /// kako-jun/sensus#190: 旧 `detail_loss_uniforms(strength)` は廃止した。旧 GLSL は
 /// `strength` からタイルサイズを導出する別モデルで、リポ内に旧意味論へ依存する
-/// 消費者は無く（定義とテストのみ）、二重モデルこそが本 Issue のバグであるため
+/// 消費者は無く（旧関数は定義のみで、テストからの参照も無かった。非空ソースの
+/// テストは `detail_loss_glsl()` に対するもので、旧 uniforms 関数に対するものでは
+/// ない）、二重モデルこそが本 Issue のバグであるため
 /// 後方互換として残さず置き換えた（pre-1.0）。
 pub fn detail_loss_cell_size_uniforms(strength: f32, cell_size: u32) -> DetailLossUniforms {
     let strength = crate::vision::normalize_strength(strength);
@@ -1306,6 +1308,9 @@ mod tests {
         // #190: frag が CPU (detail_loss_with_cell_size) と同じモデルであることを
         // ソース形状で固定する（GLSL を実行できない環境向けの最低限の配線確認。
         // 数値等価は tests/shader_equivalence.rs のシミュレータ比較が担う）。
+        // 固定するのは下記の部分文字列のみ: uCellSize の宣言と tile_size の導出、
+        // タイル中心サンプリング式、blend 式、出力 alpha の出典 (orig.a)、
+        // および旧モデルの不在。それ以外の frag の挙動は固定していない。
         let src = detail_loss_glsl();
         assert!(src.contains("uniform float uCellSize;"), "uCellSize が必要");
         assert!(
@@ -1313,13 +1318,35 @@ mod tests {
             "tile_size は uCellSize から決まるべき"
         );
         assert!(
+            src.contains("tile_origin + tile_size * 0.5"),
+            "タイル中心は tile_origin + tile_size * 0.5 でサンプリングすべき"
+        );
+        assert!(
             src.contains("mix(orig_lin, tile_lin, uStrength)"),
             "uStrength は原画との blend 係数であるべき"
+        );
+        assert!(
+            src.contains("orig.a"),
+            "出力 alpha は元画素の alpha (orig.a) であるべき"
         );
         assert!(
             !src.contains("uStrength * 20.0"),
             "旧モデル（strength からタイルサイズ導出）が残ってはいけない"
         );
+    }
+
+    #[test]
+    fn detail_loss_cell_size_uniforms_edge_cell_sizes() {
+        // #190 レビュー対応: uniforms 経路の端ケース。cell_size=0 はそのまま
+        // 0.0 として返し（恒等化はシェーダ側の max(uCellSize, 1.0) が担う）、
+        // 画像より大きい cell_size も clamp せずそのまま返すことを固定する。
+        // 対象画像は 32x32 を想定し、100 はそれより大きい値。
+        let zero = detail_loss_cell_size_uniforms(1.0, 0);
+        assert_eq!(zero.strength, 1.0);
+        assert_eq!(zero.cell_size, 0.0);
+        let larger_than_image = detail_loss_cell_size_uniforms(0.5, 100);
+        assert_eq!(larger_than_image.strength, 0.5);
+        assert_eq!(larger_than_image.cell_size, 100.0);
     }
 
     #[test]

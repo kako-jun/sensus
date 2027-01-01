@@ -2302,7 +2302,8 @@ fn shader_equiv_cataract_strength_zero_psnr() {
 /// kako-jun/sensus#190: detail_loss.frag は本シミュレータのモデル（tile_size =
 /// `max(uCellSize, 1.0)`、strength は blend 係数）に統一済みで、本関数は実 frag の
 /// 1:1 ミラーである。GLSL を実行できない環境ではこのミラーで数値等価を担保し、
-/// frag ソース自体の配線（uCellSize の有無・blend 式・旧モデルの不在）は
+/// frag ソース自体の配線（uCellSize の有無・blend 式・タイル中心サンプリング式・
+/// 出力 alpha の出典 `orig.a`・旧モデルの不在）は
 /// `shaders` 単体テスト `detail_loss_glsl_uses_cell_size_model` が固定する。
 ///
 /// kako-jun/sensus#167: `strength` を追加し、タイル中心色と元画素色を linear sRGB 空間で
@@ -2841,12 +2842,15 @@ fn shader_equiv_detail_loss_with_cell_size_strength_0_via_sim_psnr() {
 /// 互いに異なり、かつそれぞれ CPU と一致することで守る。
 #[test]
 fn shader_equiv_detail_loss_cell_size_changes_granularity_psnr() {
+    use sensus_core::shaders::detail_loss_cell_size_uniforms;
     use sensus_core::vision::detail_loss_with_cell_size;
     let img = color_chart_32();
-    let cpu7 = detail_loss_with_cell_size(img.clone(), 1.0, 7)
+    let u7 = detail_loss_cell_size_uniforms(1.0, 7);
+    let u20 = detail_loss_cell_size_uniforms(1.0, 20);
+    let cpu7 = detail_loss_with_cell_size(img.clone(), u7.strength, u7.cell_size as u32)
         .unwrap()
         .to_rgba8();
-    let cpu20 = detail_loss_with_cell_size(img.clone(), 1.0, 20)
+    let cpu20 = detail_loss_with_cell_size(img.clone(), u20.strength, u20.cell_size as u32)
         .unwrap()
         .to_rgba8();
     assert_ne!(
@@ -2854,14 +2858,41 @@ fn shader_equiv_detail_loss_cell_size_changes_granularity_psnr() {
         cpu20.as_raw(),
         "cell_size=7 と 20 でタイル粒度が変わるべき"
     );
-    for (cell, cpu) in [(7u32, &cpu7), (20u32, &cpu20)] {
-        let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), cell, 1.0);
+    for (u, cpu) in [(&u7, &cpu7), (&u20, &cpu20)] {
+        let cell = u.cell_size as u32;
+        let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), cell, u.strength);
         let db = psnr(cpu, &gpu_sim);
         assert!(
             db >= 60.0,
             "detail_loss #190 cell_size={cell} CPU/GPU: PSNR {db:.1} dB < 60 dB"
         );
     }
+}
+
+/// kako-jun/sensus#190 レビュー対応: uniforms 経路で cell_size=0 を駆動すると
+/// 恒等になること（シェーダ側の `max(uCellSize, 1.0)` / CPU の `cell_size.max(1)`
+/// により tile_size=1 になる）。CPU・GLSL ミラーともに入力と一致することを守る。
+#[test]
+fn shader_equiv_detail_loss_cell_size_zero_via_uniforms_is_identity() {
+    use sensus_core::shaders::detail_loss_cell_size_uniforms;
+    use sensus_core::vision::detail_loss_with_cell_size;
+    let img = color_chart_32();
+    let u = detail_loss_cell_size_uniforms(1.0, 0);
+    assert_eq!(u.cell_size, 0.0);
+    let cpu_out = detail_loss_with_cell_size(img.clone(), u.strength, u.cell_size as u32)
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(
+        cpu_out.as_raw(),
+        img.to_rgba8().as_raw(),
+        "CPU: cell_size=0 は恒等であるべき"
+    );
+    let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), u.cell_size as u32, u.strength);
+    assert_eq!(
+        gpu_sim.as_raw(),
+        img.to_rgba8().as_raw(),
+        "GLSL sim: cell_size=0 は恒等であるべき"
+    );
 }
 
 // ---------------------------------------------------------------------------
