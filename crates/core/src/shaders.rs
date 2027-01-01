@@ -195,10 +195,33 @@ pub fn detail_loss_glsl() -> &'static str {
     include_str!("shaders/detail_loss.frag")
 }
 
-/// detail_loss の uniform を返す。
-pub fn detail_loss_uniforms(strength: f32) -> SimpleStrengthUniforms {
+/// detail_loss フィルタの uniform（kako-jun/sensus#190 で CPU モデルに統一）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DetailLossUniforms {
+    /// strength (0.0..=1.0)。タイル中心色と元画素値の linear sRGB blend 係数。
+    /// detail_loss.frag の `uStrength` に渡す。0.0 = 恒等。
+    pub strength: f32,
+    /// タイルサイズ（ピクセル単位）。detail_loss.frag の `uCellSize` に渡す。
+    /// シェーダ側で `max(uCellSize, 1.0)` されるため 0.0 / 1.0 は恒等になる
+    /// （CPU `detail_loss_with_cell_size` の `cell_size.max(1)` と同じ）。
+    pub cell_size: f32,
+}
+
+/// detail_loss の uniform を返す（cell_size 指定版）。
+///
+/// CPU 実装 `vision::detail_loss_with_cell_size` / `apply(Filter::DetailLoss { cell_size })`
+/// と同じモデル: タイルサイズは `cell_size` で決まり、`strength` は blend 係数。
+///
+/// kako-jun/sensus#190: 旧 `detail_loss_uniforms(strength)` は廃止した。旧 GLSL は
+/// `strength` からタイルサイズを導出する別モデルで、リポ内に旧意味論へ依存する
+/// 消費者は無く（定義とテストのみ）、二重モデルこそが本 Issue のバグであるため
+/// 後方互換として残さず置き換えた（pre-1.0）。
+pub fn detail_loss_cell_size_uniforms(strength: f32, cell_size: u32) -> DetailLossUniforms {
     let strength = crate::vision::normalize_strength(strength);
-    SimpleStrengthUniforms { strength }
+    DetailLossUniforms {
+        strength,
+        cell_size: cell_size as f32,
+    }
 }
 
 /// teichopsia.frag の GLSL ES 3.00 ソースを返す。
@@ -1263,6 +1286,40 @@ mod tests {
         assert_eq!(u.side, 1.0);
         let u2 = hemianopia_uniforms(1.0, -1.0);
         assert_eq!(u2.side, -1.0);
+    }
+
+    #[test]
+    fn detail_loss_cell_size_uniforms_passes_cell_size_and_normalizes_strength() {
+        // #190: cell_size は f32 へ変換してそのまま渡し（clamp はシェーダ側の
+        // max(uCellSize, 1.0) が担う）、strength は他 uniforms と同じく正規化する。
+        let u = detail_loss_cell_size_uniforms(0.5, 7);
+        assert_eq!(u.strength, 0.5);
+        assert_eq!(u.cell_size, 7.0);
+        assert_eq!(detail_loss_cell_size_uniforms(2.0, 20).strength, 1.0);
+        assert_eq!(detail_loss_cell_size_uniforms(-1.0, 20).strength, 0.0);
+        assert_eq!(detail_loss_cell_size_uniforms(f32::NAN, 20).strength, 0.0);
+        assert_eq!(detail_loss_cell_size_uniforms(1.0, 0).cell_size, 0.0);
+    }
+
+    #[test]
+    fn detail_loss_glsl_uses_cell_size_model() {
+        // #190: frag が CPU (detail_loss_with_cell_size) と同じモデルであることを
+        // ソース形状で固定する（GLSL を実行できない環境向けの最低限の配線確認。
+        // 数値等価は tests/shader_equivalence.rs のシミュレータ比較が担う）。
+        let src = detail_loss_glsl();
+        assert!(src.contains("uniform float uCellSize;"), "uCellSize が必要");
+        assert!(
+            src.contains("max(uCellSize, 1.0)"),
+            "tile_size は uCellSize から決まるべき"
+        );
+        assert!(
+            src.contains("mix(orig_lin, tile_lin, uStrength)"),
+            "uStrength は原画との blend 係数であるべき"
+        );
+        assert!(
+            !src.contains("uStrength * 20.0"),
+            "旧モデル（strength からタイルサイズ導出）が残ってはいけない"
+        );
     }
 
     #[test]

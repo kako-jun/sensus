@@ -202,10 +202,14 @@ pub fn contrast_sensitivity(img: DynamicImage, strength: f32) -> Result<DynamicI
 /// - `strength = 1.0`: 20px タイル
 ///
 /// ## アルゴリズムの注意
-/// このバリアントは**タイル中心点参照**（GLSL シェーダと同一アルゴリズム）。
+/// このバリアントは**タイル中心点参照**。
 /// `apply(Filter::DetailLoss)` 経由時は `detail_loss_with_cell_size` を呼ぶが、
 /// kako-jun/sensus#96 で同関数も中心点サンプリングに統一済みなので
 /// アルゴリズムは同一（異なるのはタイルサイズの決め方だけ → [`detail_loss_with_cell_size`] 参照）。
+///
+/// kako-jun/sensus#190: GLSL シェーダ（`detail_loss.frag`）は本関数ではなく
+/// [`detail_loss_with_cell_size`] のモデル（`cell_size` でタイル決定 + `strength` blend）に
+/// 統一したため、本関数に対応する GLSL 経路は無い（CPU 専用バリアント）。
 pub fn detail_loss(img: DynamicImage, strength: f32) -> Result<DynamicImage> {
     let s = normalize_strength(strength);
     let rgba = img.to_rgba8();
@@ -265,10 +269,11 @@ pub fn detail_loss(img: DynamicImage, strength: f32) -> Result<DynamicImage> {
 /// `cell_size` が 1 の場合は各ピクセルが単独のセルになるため identity と等価です（早期リターン）。
 ///
 /// ## アルゴリズムの注意
-/// タイル中心点サンプリング（pixelation）を使用する点は [`detail_loss`] および GLSL
-/// シェーダ（`detail_loss.frag`）と同一。異なるのはタイルサイズの決め方（こちらは
-/// `cell_size` 直接指定、[`detail_loss`] は `strength` から導出）。`apply(Filter::DetailLoss)`
-/// 経由時はこのバリアントが呼ばれる。
+/// タイル中心点サンプリング（pixelation）を使用する点は [`detail_loss`] と同一で、
+/// GLSL シェーダ（`detail_loss.frag`）も本関数のモデルに統一済み（kako-jun/sensus#190:
+/// `uCellSize` でタイル決定 + `uStrength` で blend）。[`detail_loss`] と異なるのは
+/// タイルサイズの決め方（こちらは `cell_size` 直接指定、[`detail_loss`] は `strength`
+/// から導出）。`apply(Filter::DetailLoss)` 経由時はこのバリアントが呼ばれる。
 ///
 /// **`strength` の意味論は sibling の [`detail_loss`] とは異なる**（意図した仕様であり統一予定はない）:
 /// [`detail_loss`] は `strength` がタイル粒度そのもの（0 で 1px = 事実上 identity、1 で 20px タイル）を

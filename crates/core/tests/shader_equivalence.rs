@@ -2033,42 +2033,11 @@ fn shader_equiv_contrast_sensitivity_strength_0_5_psnr() {
     );
 }
 
-/// detail_loss シェーダ（detail_loss.frag, 3×3サンプル近似）を Rust でシミュレート。
-/// CPU は全タイル内平均、GPU シミュレータは3×3グリッドサンプル平均で近似する。
-fn sim_detail_loss_shader(img: &RgbaImage, strength: f32) -> RgbaImage {
-    let (w, h) = img.dimensions();
-    let tile_size = (strength * 20.0_f32).max(1.0);
-    let mut out = img.clone();
-    for y in 0..h {
-        for x in 0..w {
-            let px_x = x as f32;
-            let px_y = y as f32;
-            let tile_ox = (px_x / tile_size).floor() * tile_size;
-            let tile_oy = (px_y / tile_size).floor() * tile_size;
-            let center_px = (tile_ox + tile_size * 0.5, tile_oy + tile_size * 0.5);
-            // 中心1点サンプリング（M-2: CPU/GPU 統一）
-            let sx = (center_px.0.clamp(0.0, (w - 1) as f32)) as u32;
-            let sy = (center_px.1.clamp(0.0, (h - 1) as f32)) as u32;
-            let s = img.get_pixel(sx, sy);
-            let lin_r = srgb_to_linear(s[0] as f32 / 255.0);
-            let lin_g = srgb_to_linear(s[1] as f32 / 255.0);
-            let lin_b = srgb_to_linear(s[2] as f32 / 255.0);
-            let orig_alpha = img.get_pixel(x, y)[3];
-            out.put_pixel(
-                x,
-                y,
-                image::Rgba([
-                    (linear_to_srgb(lin_r.clamp(0.0, 1.0)) * 255.0).round() as u8,
-                    (linear_to_srgb(lin_g.clamp(0.0, 1.0)) * 255.0).round() as u8,
-                    (linear_to_srgb(lin_b.clamp(0.0, 1.0)) * 255.0).round() as u8,
-                    orig_alpha,
-                ]),
-            );
-        }
-    }
-    out
-}
-
+/// kako-jun/sensus#190: GLSL (detail_loss.frag) は detail_loss_with_cell_size の
+/// モデルに統一したため、strength からタイルサイズを導出する CPU 専用バリアント
+/// `vision::detail_loss` に対応する GLSL 経路は無い。旧 sim_detail_loss_shader と
+/// その CPU/GPU 等価テストは廃止し、ここでは CPU 側の strength=0 恒等だけを守る
+/// （GLSL 側の等価検証は sim_detail_loss_shader_cell 側のテスト群が担う）。
 #[test]
 fn shader_equiv_detail_loss_strength_0_identity() {
     use sensus_core::vision::detail_loss;
@@ -2082,35 +2051,6 @@ fn shader_equiv_detail_loss_strength_0_identity() {
     );
 }
 
-#[test]
-fn shader_equiv_detail_loss_cpu_gpu_psnr() {
-    use sensus_core::vision::detail_loss;
-    // strength=0.5 で CPU と GPU シミュレータが近い（PSNR ≥ 30 dB）
-    let img = color_chart_32();
-    let cpu_out = detail_loss(img.clone(), 0.5).unwrap().to_rgba8();
-    let gpu_sim = sim_detail_loss_shader(&img.to_rgba8(), 0.5);
-    let db = psnr(&cpu_out, &gpu_sim);
-    assert!(
-        db >= 30.0,
-        "detail_loss CPU/GPU strength=0.5: PSNR {db:.1} dB < 30 dB"
-    );
-}
-
-/// [M-2] detail_loss strength=1.0: CPU と GPU シミュレータが一致（PSNR ≥ 30 dB）
-#[test]
-fn shader_equiv_detail_loss_strength_1_psnr() {
-    use sensus_core::vision::detail_loss;
-    let img = color_chart_32();
-    let cpu_out = detail_loss(img.clone(), 1.0).unwrap().to_rgba8();
-    let gpu_sim = sim_detail_loss_shader(&img.to_rgba8(), 1.0);
-    let db = psnr(&cpu_out, &gpu_sim);
-    assert!(
-        db >= 30.0,
-        "detail_loss CPU/GPU strength=1.0: PSNR {db:.1} dB < 30 dB"
-    );
-}
-
-/// teichopsia コンパイルテスト + strength=0 で元画像と近い（PSNR ≥ 25 dB）
 #[test]
 fn shader_equiv_teichopsia_strength_0_near_identity() {
     use sensus_core::vision::teichopsia;
@@ -2358,6 +2298,12 @@ fn shader_equiv_cataract_strength_zero_psnr() {
 /// detail_loss シェーダ（detail_loss.frag, 中心点サンプリング）を、タイルサイズ = cell_size
 /// 直接指定で Rust シミュレートする。apply(Filter::DetailLoss) 経路（detail_loss_with_cell_size）
 /// の等価検証用（kako-jun/sensus#96）。
+///
+/// kako-jun/sensus#190: detail_loss.frag は本シミュレータのモデル（tile_size =
+/// `max(uCellSize, 1.0)`、strength は blend 係数）に統一済みで、本関数は実 frag の
+/// 1:1 ミラーである。GLSL を実行できない環境ではこのミラーで数値等価を担保し、
+/// frag ソース自体の配線（uCellSize の有無・blend 式・旧モデルの不在）は
+/// `shaders` 単体テスト `detail_loss_glsl_uses_cell_size_model` が固定する。
 ///
 /// kako-jun/sensus#167: `strength` を追加し、タイル中心色と元画素色を linear sRGB 空間で
 /// `orig + (tile - orig) * strength` する（CPU 実装 `detail_loss_with_cell_size` と同じ blend 式）。
@@ -2828,6 +2774,94 @@ fn detail_loss_with_cell_size_strength_quarter_matches_independent_lerp() {
         "detail_loss_with_cell_size strength=0.25: PSNR {db:.1} dB < 60 dB \
          (独立実装の期待値と不一致。blend の引数順を確認)"
     );
+}
+
+// ---------------------------------------------------------------------------
+// S-2d: kako-jun/sensus#190 — GLSL を detail_loss_with_cell_size モデルに統一
+// ---------------------------------------------------------------------------
+
+/// kako-jun/sensus#190: `shaders::detail_loss_cell_size_uniforms` が返す値で
+/// GLSL ミラー（sim_detail_loss_shader_cell）を駆動すると、CPU の
+/// `detail_loss_with_cell_size` と一致する。strength=0.25（非対称点）を使うため
+/// blend の引数順反転も検出できる。uniforms 経由にすることで、関数が返す
+/// strength / cell_size の配線ミス（取り違え等）も同時に検出する。
+#[test]
+fn shader_equiv_detail_loss_cell_size_uniforms_drives_gpu_sim_psnr() {
+    use sensus_core::shaders::detail_loss_cell_size_uniforms;
+    use sensus_core::vision::detail_loss_with_cell_size;
+    let img = color_chart_32();
+    let u = detail_loss_cell_size_uniforms(0.25, 7);
+    assert_eq!(u.strength, 0.25);
+    assert_eq!(u.cell_size, 7.0);
+    let cpu_out = detail_loss_with_cell_size(img.clone(), u.strength, u.cell_size as u32)
+        .unwrap()
+        .to_rgba8();
+    let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), u.cell_size as u32, u.strength);
+    let db = psnr(&cpu_out, &gpu_sim);
+    assert!(
+        db >= 60.0,
+        "detail_loss #190 uniforms(strength=0.25, cell_size=7) CPU/GPU: PSNR {db:.1} dB < 60 dB"
+    );
+    // strength=0.25 は元画像・strength=1.0 のどちらとも異なる（無意味な恒等でない）
+    let orig = img.to_rgba8();
+    let full = detail_loss_with_cell_size(img.clone(), 1.0, 7)
+        .unwrap()
+        .to_rgba8();
+    assert_ne!(cpu_out.as_raw(), orig.as_raw());
+    assert_ne!(cpu_out.as_raw(), full.as_raw());
+}
+
+/// kako-jun/sensus#190: 新 GLSL モデルでは strength=0 が恒等（旧モデルでは
+/// strength=0 でも tile_size=1 で偶然恒等だったが、意味は blend 係数として固定する）。
+/// CPU（byte 恒等で早期 return）と GLSL ミラーが一致することを守る。
+#[test]
+fn shader_equiv_detail_loss_with_cell_size_strength_0_via_sim_psnr() {
+    use sensus_core::shaders::detail_loss_cell_size_uniforms;
+    use sensus_core::vision::detail_loss_with_cell_size;
+    let img = color_chart_32();
+    let u = detail_loss_cell_size_uniforms(0.0, 8);
+    let cpu_out = detail_loss_with_cell_size(img.clone(), u.strength, u.cell_size as u32)
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(
+        cpu_out.as_raw(),
+        img.to_rgba8().as_raw(),
+        "CPU: strength=0 は byte 恒等であるべき"
+    );
+    let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), u.cell_size as u32, u.strength);
+    let db = psnr(&cpu_out, &gpu_sim);
+    assert!(
+        db >= 60.0,
+        "detail_loss #190 strength=0 CPU/GPU: PSNR {db:.1} dB < 60 dB"
+    );
+}
+
+/// kako-jun/sensus#190: cell_size が変わればタイル粒度が変わる（uCellSize が
+/// 実際に効く）ことを、同じ strength で cell_size=7 と 20 の GLSL ミラー出力が
+/// 互いに異なり、かつそれぞれ CPU と一致することで守る。
+#[test]
+fn shader_equiv_detail_loss_cell_size_changes_granularity_psnr() {
+    use sensus_core::vision::detail_loss_with_cell_size;
+    let img = color_chart_32();
+    let cpu7 = detail_loss_with_cell_size(img.clone(), 1.0, 7)
+        .unwrap()
+        .to_rgba8();
+    let cpu20 = detail_loss_with_cell_size(img.clone(), 1.0, 20)
+        .unwrap()
+        .to_rgba8();
+    assert_ne!(
+        cpu7.as_raw(),
+        cpu20.as_raw(),
+        "cell_size=7 と 20 でタイル粒度が変わるべき"
+    );
+    for (cell, cpu) in [(7u32, &cpu7), (20u32, &cpu20)] {
+        let gpu_sim = sim_detail_loss_shader_cell(&img.to_rgba8(), cell, 1.0);
+        let db = psnr(cpu, &gpu_sim);
+        assert!(
+            db >= 60.0,
+            "detail_loss #190 cell_size={cell} CPU/GPU: PSNR {db:.1} dB < 60 dB"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
